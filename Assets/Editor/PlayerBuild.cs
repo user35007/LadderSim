@@ -51,7 +51,16 @@ public class PlayerBuild
     // no DXT colour bleeding, nearest-neighbour sampling.
     static void FixSimTextureImports()
     {
-        string[] paths = new string[] { "Assets/Resources/sim/door.png", "Assets/Resources/sim/silo.png" };
+        string[] paths = Directory.GetFiles("Assets/Resources/sim", "*.png");
+        string ovDir = "Assets/Resources/sim/ov";
+        if (Directory.Exists(ovDir))
+        {
+            string[] ov = Directory.GetFiles(ovDir, "*.png");
+            string[] all = new string[paths.Length + ov.Length];
+            paths.CopyTo(all, 0);
+            ov.CopyTo(all, paths.Length);
+            paths = all;
+        }
         foreach (string path in paths)
         {
             TextureImporter ti = AssetImporter.GetAtPath(path) as TextureImporter;

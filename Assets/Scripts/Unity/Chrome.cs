@@ -12,13 +12,20 @@ namespace LadderSim.Unity
         // 20..49, toolbar 2 50..115, MDI from 116.
         public const int MenuH = 20;
         public const int Tb1H = 30;
-        public const int Tb2H = 66;
+        public const int Tb2H = 65;
         public const int StatusH = 22;
 
         public static readonly string[] MenuTitles = new string[] { "File", "Edit", "Simulations", "Settings", "Comms", "Help" };
         public static readonly string[] FileItems = new string[] { "New", "Open...", "Save", "Save As...", "", "Exit" };
         public static readonly string[] EditItems = new string[] { "Undo", "", "Cut", "Copy", "Paste" };
-        public static readonly string[] SimItems = new string[] { "Silo", "Door", "Traffic Light", "Elevator", "Blinker", "7-Segment" };
+        // The original Simulations menu, verbatim (separators as empty strings).
+        public static readonly string[] SimItems = new string[]
+        {
+            "Welcome to ProSim II", "I/O Simulator", "Door Simulator", "Silo Simulator",
+            "Traffic Simulator", "Batch Simulator", "BCD I/O Simulator",
+            "Dual Compressor Simulator", "Bottle Line Simulator", "Elevator (4flr) Simulator",
+            "", "Reset Simulation", "Reset Timers and Counters", "Clear All Data Files (Data Table)",
+        };
         public static readonly string[] SettingsItems = new string[] { "Options...", "Forces" };
         public static readonly string[] CommsItems = new string[] { "Offline", "DDE Link", "DF1" };
         public static readonly string[] HelpItems = new string[] { "Contents", "About..." };
@@ -90,7 +97,7 @@ namespace LadderSim.Unity
             float x = MenuX[OpenMenu];
             float y = menuArea.yMax;
             float w = 110;
-            for (int i = 0; i < items.Length; i++) w = Mathf.Max(w, 20 + items[i].Length * 7);
+            for (int i = 0; i < items.Length; i++) w = Mathf.Max(w, 46 + items[i].Length * 7);
             float h = items.Length * 18 + 2;
             Rect box = new Rect(x, y, w, h);
             LpSkin.Fill(box, Color.white);
@@ -98,8 +105,9 @@ namespace LadderSim.Unity
             for (int i = 0; i < items.Length; i++)
             {
                 Rect r = new Rect(x + 1, y + 1 + i * 18, w - 2, 18);
+                if (items[i].Length == 0) { LpSkin.HLine(r.x + 6, r.y + 9, r.width - 12, new Color32(0xC0, 0xC0, 0xC0, 0xFF)); continue; }
                 if (r.Contains(Event.current.mousePosition)) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
-                if (items[i].Length > 0) GUI.Label(new Rect(r.x + 18, r.y + 2, r.width - 4, 16), items[i], LpUi.Black12);
+                GUI.Label(new Rect(r.x + 24, r.y + 2, r.width - 4, 16), items[i], LpUi.Black12);
                 if (items[i].Length > 0 && Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
                 {
                     if (OpenMenu == 2) OpenSimLab = i;
@@ -274,23 +282,36 @@ namespace LadderSim.Unity
         }
 
         // ---- MDI child title bar ----
-        public void DrawChildTitle(Rect area, string title, out Rect content)
+        // Measured off the original: the sim child carries two 646464 top rows
+        // (115..116) and a 24-row gradient (119..142); the ladder child one
+        // 646464 row (116) and a 29-row gradient (119..147). Both gradients
+        // start at row 119 after a 4D4D4D row and an E2E6EF row.
+        public void DrawChildTitle(Rect area, string title, int darkTop, int[] grad,
+            float gradX, float gradXMax, out Rect content)
         {
-            // measured: 25px bar, highlight row on top, gradient below
-            Rect titleBar = new Rect(area.x, area.y, area.width, 25);
-            GUI.DrawTexture(titleBar, LpSkin.TitleGradient(25), ScaleMode.StretchToFill);
-            LpSkin.HLine(titleBar.x, titleBar.y, titleBar.width, new Color32(0xE2, 0xE6, 0xEF, 0xFF));
-            // icon: cyan / black / white bars (measured 10px wide at child+8)
-            LpSkin.Fill(new Rect(titleBar.x + 8, titleBar.y + 3, 2, 16), new Color32(0x00, 0xFF, 0xFF, 0xFF));
-            LpSkin.Fill(new Rect(titleBar.x + 10, titleBar.y + 3, 4, 16), Color.black);
-            LpSkin.Fill(new Rect(titleBar.x + 14, titleBar.y + 3, 4, 16), Color.white);
-            GUI.Label(new Rect(titleBar.x + 19, titleBar.y + 4, titleBar.width - 130, 16), title, LpUi.Black10);
-            // caption buttons: 32x18 at y+3, right-aligned with 4px margin
-            float by = titleBar.y + 3;
+            int gradH = grad.Length;
+            Color c64 = new Color32(0x64, 0x64, 0x64, 0xFF);
+            Color c4D = new Color32(0x4D, 0x4D, 0x4D, 0xFF);
+            Color cE2 = new Color32(0xE2, 0xE6, 0xEF, 0xFF);
+            for (int i = 0; i < darkTop; i++)
+                LpSkin.Fill(new Rect(area.x, area.y + i, area.width, 1), c64);
+            float gradY = area.y + darkTop + 2;
+            LpSkin.Fill(new Rect(area.x, area.y + darkTop, area.width, 1), c4D);
+            LpSkin.Fill(new Rect(area.x, area.y + darkTop + 1, area.width, 1), cE2);
+            Rect titleBar = new Rect(gradX, gradY, gradXMax - gradX + 1, gradH);
+            GUI.DrawTexture(titleBar, BandTables.GradTexture(grad), ScaleMode.StretchToFill);
+            // icon: cyan / black / white bars; ladder child's sits 2px lower
+            float iconY = titleBar.y + (darkTop == 1 ? 8 : 6);
+            LpSkin.Fill(new Rect(titleBar.x + 8, iconY, 2, 12), new Color32(0x00, 0xFF, 0xFF, 0xFF));
+            LpSkin.Fill(new Rect(titleBar.x + 10, iconY, 4, 12), Color.black);
+            LpSkin.Fill(new Rect(titleBar.x + 14, iconY, 4, 12), Color.white);
+            GUI.Label(new Rect(titleBar.x + 19, titleBar.y + 6, titleBar.width - 130, 16), title, LpUi.Black10);
+            // caption buttons: 32x18, right-aligned with 4px margin
+            float by = titleBar.y + 4;
             DrawTitleButton(new Rect(titleBar.xMax - 36, by, 32, 18), "close");
             DrawTitleButton(new Rect(titleBar.xMax - 70, by, 32, 18), "max");
             DrawTitleButton(new Rect(titleBar.xMax - 104, by, 32, 18), "min");
-            content = new Rect(area.x, area.y + 25, area.width, area.height - 25);
+            content = new Rect(area.x + 3, gradY + gradH, area.width - 6, area.height - (gradY + gradH - area.y));
         }
 
         private void DrawTitleButton(Rect r, string kind)

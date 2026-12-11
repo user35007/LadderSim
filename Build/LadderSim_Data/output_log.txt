@@ -10,7 +10,7 @@ Platform assembly: C:\Users\Owner\LadderSim\Build\LadderSim_Data\Managed\UnityEn
 Loading C:\Users\Owner\LadderSim\Build\LadderSim_Data\Managed\UnityEngine.dll into Unity Child Domain
 Platform assembly: C:\Users\Owner\LadderSim\Build\LadderSim_Data\Managed\Assembly-CSharp.dll (this message is harmless)
 Loading C:\Users\Owner\LadderSim\Build\LadderSim_Data\Managed\Assembly-CSharp.dll into Unity Child Domain
-- Completed reload, in  0.300 seconds
+- Completed reload, in  0.308 seconds
 <RI> Initializing input.
 <RI> Input initialized.
 desktop: 1920x1080 60Hz; virtual: 1920x1080 at 0,0

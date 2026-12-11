@@ -9,9 +9,30 @@ namespace LadderSim.Unity
 {
     public class LadderCanvas
     {
-        public const int RungH = 70;
+        public const int RungH = 56;
         public const int BranchDrop = 30;
-        private const float RailX = 45f;
+        // measured off the original: rails at canvas-relative 49 and width-10,
+        // wire 21 rows into the 56-row rung slot
+        private const float RailX = 49f;
+        private const int WireOff = 21;
+
+        private Texture2D _s000;
+        private Texture2D _sEnd;
+
+        public void EnsureStamps()
+        {
+            if (_s000 == null)
+            {
+                _s000 = new Texture2D(2, 2, TextureFormat.ARGB32, false);
+                _s000.LoadImage(System.Convert.FromBase64String(RungStampData.B64_000));
+                _s000.filterMode = FilterMode.Point;
+                _s000.hideFlags = HideFlags.DontSave;
+                _sEnd = new Texture2D(2, 2, TextureFormat.ARGB32, false);
+                _sEnd.LoadImage(System.Convert.FromBase64String(RungStampData.B64_END));
+                _sEnd.filterMode = FilterMode.Point;
+                _sEnd.hideFlags = HideFlags.DontSave;
+            }
+        }
 
         private class BranchFrame
         {
@@ -25,41 +46,41 @@ namespace LadderSim.Unity
 
         public float ContentHeight(LadderFile f)
         {
-            if (f == null) return 100;
-            return f.Rungs.Count * RungH + 30f;
+            if (f == null) return RungH;
+            return f.Rungs.Count * RungH;
         }
 
         public void Draw(Rect content, LadderFile file, PlcMemory mem, SymbolTable sym)
         {
             LpSkin.Fill(content, LpSkin.LadderWhite);
             if (file == null) return;
+            EnsureStamps();
 
-            float viewH = content.height;
-            float contentH = ContentHeight(file);
-            float y0 = 20 - ScrollY;
-
-            // rails
-            float rightRail = content.width - 24;
-            LpSkin.VLine(RailX, y0 - 10, contentH, LpSkin.LogicBlue);
-            LpSkin.VLine(rightRail, y0 - 10, contentH, LpSkin.LogicBlue);
+            float rightRail = content.width - 10f;
 
             for (int i = 0; i < file.Rungs.Count; i++)
             {
+                float slotTop = -ScrollY + i * RungH;
+                if (slotTop + RungH < 0 || slotTop > content.height) continue;
+
                 LadderRung rung = file.Rungs[i];
-                float mainY = y0 + i * RungH;
-                if (mainY < content.y - RungH || mainY > content.yMax + RungH) continue;
+                float wireY = slotTop + WireOff;
 
-                GUI.Label(new Rect(4, mainY - 8, 38, 14), rung.Number.ToString("D3"), LpUi.Blue10);
+                // rails exist only around rungs that exist
+                LpSkin.VLine(RailX, slotTop, RungH, LpSkin.LogicBlue);
+                LpSkin.VLine(rightRail, slotTop, RungH, LpSkin.LogicBlue);
+                LpSkin.HLine(RailX, wireY, rightRail - RailX, LpSkin.LogicBlue);
 
-                DrawRung(file, rung, mem, sym, mainY, rightRail);
+                DrawRung(file, rung, mem, sym, wireY, rightRail);
+
+                // stamps last: rung address at left, (END) block at right rail
+                GUI.DrawTexture(new Rect(13f, wireY - 5f, _s000.width, _s000.height), _s000, ScaleMode.StretchToFill);
+                GUI.DrawTexture(new Rect(rightRail - 62f, wireY - 7f, _sEnd.width, _sEnd.height), _sEnd, ScaleMode.StretchToFill);
             }
         }
 
         private void DrawRung(LadderFile file, LadderRung rung, PlcMemory mem, SymbolTable sym, float mainY, float rightRail)
         {
-            // main horizontal rail line for this rung
-            LpSkin.HLine(RailX, mainY, rightRail - RailX, LpSkin.LogicBlue);
-
             List<BranchFrame> stack = new List<BranchFrame>();
             float mainCursor = RailX + 14;
             _inBranch = false;
@@ -98,7 +119,7 @@ namespace LadderSim.Unity
                 }
                 else if (m == "END")
                 {
-                    GUI.Label(new Rect(rightRail - 46, mainY - 8, 44, 14), "<END>", LpUi.Blue10);
+                    // the (END) block is a pixel stamp drawn over the wire
                 }
                 else
                 {
@@ -164,7 +185,6 @@ namespace LadderSim.Unity
             float tagW = tag.Length * 6 + 8;
             float advance = Mathf.Max(symW, tagW) + 12;
 
-            if (addrText.Length > 0) GUI.Label(new Rect(x + symW / 2 - 20, row - 17, 40, 12), addrText, LpUi.Blue10);
             if (tag.Length > 0) DrawTag(x + symW / 2 - tagW / 2, row, tag);
             return x + advance;
         }

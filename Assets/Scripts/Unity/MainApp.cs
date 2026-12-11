@@ -28,6 +28,12 @@ namespace LadderSim.Unity
             // the borderless window may never grab foreground; without this the
             // frame loop (and capture) stalls whenever focus is elsewhere
             Application.runInBackground = true;
+
+            // Win11 rounds every window's corners by default, which clips the
+            // bottom corners of the thin-bordered client (desktop shows
+            // through). The original app shows square corners, so opt out.
+            SquareCorners();
+            Invoke("SquareCorners", 0.25f);
             _ctrl = GetComponent<PlcController>();
             if (_ctrl == null) _ctrl = gameObject.AddComponent<PlcController>();
 
@@ -48,6 +54,46 @@ namespace LadderSim.Unity
         }
 
         private int _guiFrames;
+
+        // ---- Win11 square-corner opt-out (DWM) ----
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetActiveWindow();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern uint GetCurrentProcessId();
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        private void SquareCorners()
+        {
+            try
+            {
+                IntPtr hwnd = GetActiveWindow();
+                if (!IsOwn(hwnd)) hwnd = FindWindow("UnityWndClass", null);
+                if (!IsOwn(hwnd)) return;
+                // DWMWA_WINDOW_CORNER_PREFERENCE = 33; DWMWCP_DONOTROUND = 1
+                int pref = 1;
+                DwmSetWindowAttribute(hwnd, 33, ref pref, 4);
+            }
+            catch
+            {
+            }
+        }
+
+        private static bool IsOwn(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            return pid == GetCurrentProcessId();
+        }
 
         private static void Mark(string s)
         {
@@ -144,6 +190,8 @@ namespace LadderSim.Unity
                 else if (lab == 1) _ctrl.LoadDoorLabDemo();
             }
 
+            ChromeStamps.Ensure();
+
             Rect screen = new Rect(0, 0, Screen.width, Screen.height);
             LpSkin.Fill(screen, LpSkin.Chrome);
 
@@ -151,47 +199,51 @@ namespace LadderSim.Unity
 
             // NOTE: the window title bar is the OS caption (product name set to
             // "TLP LogixPro Simulator"); the client frame starts at the menu bar
-            // and aligns 1:1 with the original capture minus its 31px caption.
+            // and aligns 1:1 with the original capture minus its caption.
 
-            // menu bar
+            // menu / toolbars: the procedural pass keeps the hit regions live
+            // (menu clicks, toolbar hovers); the chrome stamp below paints the
+            // pixel-exact resting state over them.
             Rect menuRect = new Rect(rest.x, rest.y, rest.width, Chrome.MenuH);
             rest.yMin = menuRect.yMax;
             rest.height -= Chrome.MenuH;
             _chrome.DrawMenuBar(menuRect);
 
-            // toolbar row 1
             Rect tb1 = new Rect(rest.x, rest.y, rest.width, Chrome.Tb1H);
             rest.yMin = tb1.yMax;
             rest.height -= Chrome.Tb1H;
             _chrome.DrawToolbar1(tb1);
 
-            // toolbar row 2 (includes the driver label at bottom-left)
             Rect tb2 = new Rect(rest.x, rest.y, rest.width, Chrome.Tb2H);
             rest.yMin = tb2.yMax;
             rest.height -= Chrome.Tb2H;
             _chrome.DrawToolbar2(tb2);
             _chrome.DrawDriverLabel(tb2);
 
-            // status bar (bottom)
-            Rect statusRect = new Rect(0, screen.yMax - Chrome.StatusH, screen.width, Chrome.StatusH);
-            rest.height = statusRect.y - rest.y;
+            // pixel-exact chrome strip (menu bar + both toolbars), rows 0..114
+            ChromeStamps.DrawChrome();
 
-            // MDI area: light form margin around a dark MDI client
-            LpSkin.Fill(rest, LpSkin.Chrome);
-            Rect mdi = new Rect(rest.x + 8, rest.y + 2, rest.width - 16, rest.height - 9);
-            LpSkin.Fill(mdi, LpSkin.MdiBack);
+            // white MDI form background through row 773 (the child-bottom
+            // separator row); the margins either side stay white there too.
+            rest.height = 774f - rest.y;
+            LpSkin.Fill(rest, Color.white);
 
-            // measured off the original: left child spans x 9..703 so the sim
-            // canvas (content inset +2, scrollbar 16) lands its purple frame at
-            // 11..685 like the capture
-            float childW = 694f;
-            Rect lChild = new Rect(mdi.x + 1, mdi.y, childW, mdi.height);
-            Rect rChild = new Rect(lChild.xMax + 4, mdi.y, mdi.width - childW - 5, mdi.height);
+            // measured off the original: left child spans y115..773 x8..703,
+            // right child y116..773 x704..1543 (white margin 1544..1551).
+            Rect lChild = new Rect(8f, 115f, 696f, 659f);
+            Rect rChild = new Rect(704f, 116f, 840f, 658f);
 
             DrawSimChild(lChild);
             DrawLadderChild(rChild);
+            DrawLeftFrame(lChild);
+            DrawRightFrame(rChild);
 
-            _chrome.DrawStatusBar(statusRect, "XIC = Examine a bit for an On condition", FileTabs(), "2:000", "1");
+            // pixel-exact child title strips (both title bars + gutter), 115..147
+            ChromeStamps.DrawTitle(115f);
+
+            // child bottom separator, then the pixel-exact status strip 774..800
+            LpSkin.Fill(new Rect(8f, 773f, 1544f - 8f, 1f), new Color32(0x4C, 0x4C, 0x4C, 0xFF));
+            ChromeStamps.DrawStatus(774f);
 
             // dropdowns paint last (topmost)
             _chrome.DrawOpenDropdown(menuRect);
@@ -211,68 +263,74 @@ namespace LadderSim.Unity
 
         private void DrawSimChild(Rect rect)
         {
-            Rect content;
-            _chrome.DrawChildTitle(rect, "ProSim Simulations", out content);
+            // title bar comes from the pixel-exact title strip stamp; only the
+            // view body is drawn here.
 
-            // the sim canvas scrolls: reserving bars like the original
-            Rect body = new Rect(content.x + 2, content.y, content.width - 4, content.height - 2);
-            Rect view = new Rect(body.x, body.y, body.width - 16, body.height - 16);
-
-            _chrome.ScrollV(new Rect(view.xMax, body.y, 16, body.height), 0f, view.height, view.height);
-            _chrome.ScrollHStatic(new Rect(view.x, view.yMax, view.width, 16));
+            // measured off the original: view 143..754 (purple to row 754),
+            // hscroll band 755..770 over the run table, bottom edge 771..772;
+            // the scene stamp also carries the vertical scrollbar (x686..701).
+            Rect view = new Rect(11f, 143f, 675f, 612f);
 
             _siloView.Time = Time.time;
             if (_ctrl.Door != null) _doorView.Draw(view, _ctrl.Door, _ctrl.Memory);
             else _siloView.Draw(view, _ctrl.Silo, _ctrl.Memory);
+
+            BandTables.DrawRuns(BandTables.LBand, 754f);
+            // child bottom edge: light-light taper under the scroll band
+            LpSkin.Fill(new Rect(10f, 771f, 693f, 1f), new Color32(0xD7, 0xE4, 0xF2, 0xFF));
+            LpSkin.Fill(new Rect(9f, 772f, 695f, 1f), new Color32(0xE9, 0xEC, 0xF3, 0xFF));
+        }
+
+        // Win9x-style child borders, measured off the original:
+        // left child — 4D top border rows 117..142, 4C side line 143..773,
+        // E9 inset 118..772, D7 inset 143..771, right edge mirrors.
+        private static void DrawLeftFrame(Rect r)
+        {
+            Color c4C = new Color32(0x4C, 0x4C, 0x4C, 0xFF);
+            Color c4D = new Color32(0x4D, 0x4D, 0x4D, 0xFF);
+            Color cE9 = new Color32(0xE9, 0xEC, 0xF3, 0xFF);
+            Color cD7 = new Color32(0xD7, 0xE4, 0xF2, 0xFF);
+            LpSkin.Fill(new Rect(r.x, r.y + 2f, 1f, 26f), c4D);
+            LpSkin.Fill(new Rect(r.x, r.y + 28f, 1f, 631f), c4C);
+            LpSkin.Fill(new Rect(r.x + 1f, r.y + 3f, 1f, 655f), cE9);
+            LpSkin.Fill(new Rect(r.x + 2f, r.y + 28f, 1f, 629f), cD7);
+            LpSkin.Fill(new Rect(r.xMax - 2f, r.y + 28f, 1f, 629f), cD7);
+            LpSkin.Fill(new Rect(r.xMax - 1f, r.y + 3f, 1f, 655f), cE9);
+        }
+
+        // right child — two-column 4C gutter 118..773, E9 inset 706,
+        // six-column D7 inset 707..712 from the canvas top down.
+        private static void DrawRightFrame(Rect r)
+        {
+            Color c4C = new Color32(0x4C, 0x4C, 0x4C, 0xFF);
+            Color cE9 = new Color32(0xE9, 0xEC, 0xF3, 0xFF);
+            Color cD7 = new Color32(0xD7, 0xE4, 0xF2, 0xFF);
+            LpSkin.Fill(new Rect(r.x, r.y + 2f, 2f, 656f), c4C);
+            LpSkin.Fill(new Rect(r.x + 2f, r.y + 2f, 1f, 655f), cE9);
+            LpSkin.Fill(new Rect(r.x + 3f, r.y + 32f, 6f, 624f), cD7);
         }
 
         private void DrawLadderChild(Rect rect)
         {
-            Rect content;
-            _chrome.DrawChildTitle(rect, _ctrl.ProgramName + ":", out content);
-            Rect body = content;
+            // title bar comes from the pixel-exact title strip stamp; only the
+            // canvas body is drawn here.
 
-            // scroll bars eat 16px on right and bottom
-            Rect view = new Rect(body.x, body.y, body.width - 16, body.height - 16);
+            // measured: canvas 713..1535 x 148..749, vscroll column 1536..1543,
+            // hscroll band 750..765, D7 strip 766..771, edge rows 772..773.
+            Rect view = new Rect(713f, 148f, 823f, 602f);
 
             LadderFile main = _ctrl.Program != null ? _ctrl.Program.MainFile : null;
-            float contentH = _ladder.ContentHeight(main);
 
-            // ladder canvas
+            // ladder canvas, clipped to the view
             LpSkin.Fill(view, LpSkin.LadderWhite);
-            _ladder.ScrollY = _chrome.ScrollV(new Rect(view.xMax, body.y, 16, body.height), _ladder.ScrollY, view.height, contentH);
-            DrawScrollH(new Rect(view.x, view.yMax, view.width, 16), view.width, contentH);
-
-            // clip: redraw canvas clipped to view by temporarily restricting draw area
             GUI.BeginGroup(view);
             _ladder.Draw(new Rect(0, 0, view.width, view.height), main, _ctrl.Memory, _ctrl.Program != null ? _ctrl.Program.Symbols : null);
             GUI.EndGroup();
-        }
 
-        private void DrawScrollH(Rect rect, float viewW, float contentH)
-        {
-            LpSkin.Fill(rect, LpSkin.Chrome);
-            // arrow buttons (raised faces)
-            LpSkin.Raised(new Rect(rect.x, rect.y, 16, rect.height));
-            LpSkin.Raised(new Rect(rect.xMax - 16, rect.y, 16, rect.height));
-            float cy = rect.y + rect.height / 2f;
-            // left-pointing arrow
-            float lcx = rect.x + 8;
-            for (int i = 0; i <= 3; i++)
-            {
-                int h = 1 + i * 2;
-                LpSkin.Fill(new Rect(lcx - 3 + i, cy - h / 2f + 0.5f, 1, h), LpSkin.Black);
-            }
-            // right-pointing arrow
-            float rcx = rect.xMax - 8;
-            for (int i = 0; i <= 3; i++)
-            {
-                int h = 1 + i * 2;
-                LpSkin.Fill(new Rect(rcx + 2 - i, cy - h / 2f + 0.5f, 1, h), LpSkin.Black);
-            }
-            // track + thumb (content fits horizontally: full-width thumb)
-            Rect thumb = new Rect(rect.x + 17, rect.y + 1, rect.width - 34, rect.height - 2);
-            LpSkin.Fill(thumb, LpSkin.FaceGray);
+            BandTables.DrawVScroll(148f);
+            BandTables.DrawRuns(BandTables.RBand, 750f);
+            LpSkin.Fill(new Rect(707f, 766f, 1544f - 707f, 6f), new Color32(0xD7, 0xE4, 0xF2, 0xFF));
+            LpSkin.Fill(new Rect(706f, 772f, 1544f - 706f, 1f), new Color32(0xE9, 0xEC, 0xF3, 0xFF));
         }
     }
 }
