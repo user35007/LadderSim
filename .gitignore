@@ -1,0 +1,20 @@
+# Unity generated
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+
+# .NET / IDE
+[Bb]in/
+*.csproj
+*.sln
+*.user
+*.suo
+*.pidb
+*.booproj
+
+# local logs and build byproducts
+build.log
+init.log
+/Build/player-dpi.manifest
+/Build/LadderSim_Data/capture*.png

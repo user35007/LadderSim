@@ -1,0 +1,9 @@
+time=8.99
+args=C:\Users\Owner\LadderSim\Build\LadderSim.exe -autostart -telemetry -capture
+diag=ta-len=2028 files=8 rungs=5
+scan=450
+box=0.069
+fill=0.000
+boxes=1
+motor=1 valve=0 run=1 fillLight=0 full=0
+prox=0 level=0

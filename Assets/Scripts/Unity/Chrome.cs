@@ -1,0 +1,497 @@
+// Chrome: Win9x/VB6-style application chrome for the LogixPro replica.
+// Draws menu bar, toolbars, instruction palette, status bar, MDI child title bars,
+// and Win9x-style scroll bars. Layout metrics taken from the original UI capture.
+using UnityEngine;
+
+namespace LadderSim.Unity
+{
+    public class Chrome
+    {
+        public const int MenuH = 16;
+        public const int Tb1H = 28;
+        public const int Tb2H = 66;
+        public const int StatusH = 22;
+
+        public static readonly string[] MenuTitles = new string[] { "File", "Edit", "Simulations", "Settings", "Comms", "Help" };
+        public static readonly string[] FileItems = new string[] { "New", "Open...", "Save", "Save As...", "", "Exit" };
+        public static readonly string[] EditItems = new string[] { "Undo", "", "Cut", "Copy", "Paste" };
+        public static readonly string[] SimItems = new string[] { "Silo", "Door", "Traffic Light", "Elevator", "Blinker", "7-Segment" };
+        public static readonly string[] SettingsItems = new string[] { "Options...", "Forces" };
+        public static readonly string[] CommsItems = new string[] { "Offline", "DDE Link", "DF1" };
+        public static readonly string[] HelpItems = new string[] { "Contents", "About..." };
+
+        public int OpenMenu = -1;          // index into MenuTitles, -1 = closed
+        public int OpenSimLab = -1;       // callback index for Simulations menu
+        public string[] SimLabNames = SimItems;
+
+        // ---- menu bar ----
+        private static readonly int[] MenuX = new int[] { 14, 44, 80, 163, 215, 268 };
+
+        public void DrawMenuBar(Rect area)
+        {
+            LpSkin.Fill(area, LpSkin.MenuBar);
+            for (int i = 0; i < MenuTitles.Length; i++)
+            {
+                float x = MenuX[i];
+                Rect r = new Rect(x, area.y + 1, 12 + MenuTitles[i].Length * 7, area.height - 2);
+                if (OpenMenu == i) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
+                GUI.Label(r, MenuTitles[i], LpUi.Black12);
+                if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                {
+                    OpenMenu = (OpenMenu == i) ? -1 : i;
+                    Event.current.Use();
+                }
+            }
+            // click elsewhere closes (but not inside the open dropdown)
+            if (OpenMenu >= 0 && Event.current.type == EventType.MouseDown)
+            {
+                Vector3 mp = Event.current.mousePosition;
+                Rect any = new Rect(0, 0, Screen.width, area.yMax);
+                if (!any.Contains(mp) && !DropRect(area).Contains(mp)) OpenMenu = -1;
+            }
+        }
+
+        private Rect DropRect(Rect menuArea)
+        {
+            if (OpenMenu < 0) return new Rect(0, 0, 0, 0);
+            string[] items = ItemsFor(OpenMenu);
+            float x = MenuX[OpenMenu];
+            float y = menuArea.yMax;
+            float w = 110;
+            for (int i = 0; i < items.Length; i++) w = Mathf.Max(w, 20 + items[i].Length * 7);
+            float h = items.Length * 18 + 2;
+            return new Rect(x, y, w, h);
+        }
+
+        private string[] ItemsFor(int menu)
+        {
+            if (menu == 0) return FileItems;
+            if (menu == 1) return EditItems;
+            if (menu == 2) return SimItems;
+            if (menu == 3) return SettingsItems;
+            if (menu == 4) return CommsItems;
+            return HelpItems;
+        }
+
+        public void DrawOpenDropdown(Rect menuArea)
+        {
+            if (OpenMenu < 0) return;
+            string[] items;
+            if (OpenMenu == 0) items = FileItems;
+            else if (OpenMenu == 1) items = EditItems;
+            else if (OpenMenu == 2) items = SimItems;
+            else if (OpenMenu == 3) items = SettingsItems;
+            else if (OpenMenu == 4) items = CommsItems;
+            else items = HelpItems;
+
+            float x = MenuX[OpenMenu];
+            float y = menuArea.yMax;
+            float w = 110;
+            for (int i = 0; i < items.Length; i++) w = Mathf.Max(w, 20 + items[i].Length * 7);
+            float h = items.Length * 18 + 2;
+            Rect box = new Rect(x, y, w, h);
+            LpSkin.Fill(box, Color.white);
+            LpSkin.Sunken(box);
+            for (int i = 0; i < items.Length; i++)
+            {
+                Rect r = new Rect(x + 1, y + 1 + i * 18, w - 2, 18);
+                if (r.Contains(Event.current.mousePosition)) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
+                if (items[i].Length > 0) GUI.Label(new Rect(r.x + 18, r.y + 2, r.width - 4, 16), items[i], LpUi.Black12);
+                if (items[i].Length > 0 && Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                {
+                    if (OpenMenu == 2) OpenSimLab = i;
+                    else if (OpenMenu == 0 && i == 5) Application.Quit();
+                    OpenMenu = -1;
+                    Event.current.Use();
+                }
+            }
+        }
+
+        // ---- toolbar row 1 ----
+        public void DrawToolbar1(Rect area)
+        {
+            LpSkin.Fill(area, LpSkin.Chrome);
+            float x = 8;
+            string[] kinds = new string[] { "new", "open", "save", "print", "", "cut", "copy", "paste" };
+            foreach (string k in kinds)
+            {
+                if (k.Length == 0) { x += 8; continue; }
+                Rect r = new Rect(x, area.y + 4, 22, 20);
+                if (r.Contains(Event.current.mousePosition)) LpSkin.Raised(r);
+                // clipboard icons are disabled (gray) in the original's startup state
+                Color tint = (k == "cut" || k == "copy" || k == "paste") ? LpSkin.DarkGray : LpSkin.Black;
+                DrawIcon(k, r, tint);
+                x += 24;
+            }
+            // text combo field (original metrics: 208..425)
+            Rect combo = new Rect(208, area.y + 4, 217, 20);
+            LpSkin.Fill(combo, Color.white);
+            LpSkin.Sunken(combo);
+            GUI.Label(new Rect(combo.x + 4, combo.y + 3, combo.width - 8, 16), "Text1", LpUi.Black12);
+            Rect wr = new Rect(434, area.y + 4, 22, 20); DrawIcon("wrench", wr, LpSkin.Black);
+            Rect zi = new Rect(462, area.y + 4, 22, 20); DrawIcon("zoomin", zi, LpSkin.Black);
+            Rect zo = new Rect(490, area.y + 4, 22, 20); DrawIcon("zoomout", zo, LpSkin.Black);
+        }
+
+        // ---- toolbar row 2 ----
+        public void DrawToolbar2(Rect area)
+        {
+            LpSkin.Fill(area, LpSkin.Chrome);
+
+            // etched group frame around the comm/force block
+            Etch(new Rect(4, area.y + 1, 284, 52));
+
+            DrawCombo(new Rect(10, area.y + 4, 104, 18), "OFFLINE");
+            DrawCombo(new Rect(118, area.y + 4, 96, 18), "No Forces");
+            DrawCombo(new Rect(10, area.y + 26, 104, 18), "No Edits");
+            DrawCombo(new Rect(118, area.y + 26, 96, 18), "Forces Disabled");
+
+            // color grid widget
+            Rect grid = new Rect(228, area.y + 2, 52, 42);
+            LpSkin.Fill(grid, LpSkin.Chrome);
+            Color[] pal = new Color[]
+            {
+                new Color32(0x00,0x80,0x00,0xFF), new Color32(0x80,0x00,0x00,0xFF), new Color32(0xFF,0xFF,0x00,0xFF), new Color32(0x00,0x80,0x80,0xFF),
+                new Color32(0xFF,0x00,0x00,0xFF), new Color32(0x00,0x00,0xFF,0xFF), new Color32(0xC0,0xC0,0xC0,0xFF), Color.white,
+                new Color32(0x80,0x80,0x00,0xFF), new Color32(0x00,0x00,0x80,0xFF), new Color32(0x80,0x00,0x80,0xFF), new Color32(0x00,0xFF,0xFF,0xFF),
+                new Color32(0xFF,0x80,0x00,0xFF), new Color32(0x80,0x80,0x80,0xFF), new Color32(0x40,0x40,0x40,0xFF), Color.black
+            };
+            for (int i = 0; i < 16; i++)
+            {
+                int cx = i % 4, cy = i / 4;
+                LpSkin.Fill(new Rect(grid.x + 2 + cx * 12, grid.y + 2 + cy * 10, 11, 9), pal[i]);
+            }
+            GUI.Label(new Rect(grid.x, grid.y + 43, 60, 14), "Node: lo", LpUi.Black10);
+
+            // instruction buttons
+            float bx = 332;
+            string[] glyphs = new string[] { "hline", "box", "pipe", "arrow", "coil", "xic", "xio", "osr" };
+            foreach (string g in glyphs)
+            {
+                float w = g == "osr" ? 30 : 24;
+                Rect r = new Rect(bx, area.y + 6, w, 22);
+                if (r.Contains(Event.current.mousePosition)) LpSkin.Raised(r); else LpSkin.Raised(r);
+                DrawInstrGlyph(g, r);
+                bx += w + 2;
+            }
+
+            // category tabs (white faces, like the original)
+            float tx = 308;
+            string[] tabs = new string[] { "User", "Bit", "Timer/Counter", "Input/Output", "Compare", "Con" };
+            foreach (string t in tabs)
+            {
+                float w = 10 + t.Length * 7;
+                Rect r = new Rect(tx, area.y + 44, w, 18);
+                LpSkin.Fill(r, Color.white);
+                LpSkin.Fill(new Rect(r.x, r.y, r.width, 1), LpSkin.LightEdge);
+                LpSkin.Fill(new Rect(r.x, r.y, 1, r.height), LpSkin.LightEdge);
+                LpSkin.Fill(new Rect(r.x, r.yMax - 1, r.width, 1), LpSkin.DarkGray);
+                LpSkin.Fill(new Rect(r.xMax - 1, r.y, 1, r.height), LpSkin.DarkGray);
+                GUI.Label(new Rect(r.x + 5, r.y + 2, r.width - 6, 14), t, LpUi.Black10);
+                tx += w;
+            }
+            Rect sp = new Rect(tx + 2, area.y + 44, 14, 18);
+            LpSkin.Raised(sp);
+            DrawTri(sp, "left");
+            Rect sp2 = new Rect(sp.xMax, area.y + 44, 14, 18);
+            LpSkin.Raised(sp2);
+            DrawTri(sp2, "right");
+        }
+
+        // Small etched (sunken-look) group border.
+        private void Etch(Rect r)
+        {
+            LpSkin.Fill(new Rect(r.x, r.y, r.width, 1), LpSkin.DarkGray);
+            LpSkin.Fill(new Rect(r.x, r.y, 1, r.height), LpSkin.DarkGray);
+            LpSkin.Fill(new Rect(r.x, r.yMax - 1, r.width, 1), LpSkin.LightEdge);
+            LpSkin.Fill(new Rect(r.xMax - 1, r.y, 1, r.height), LpSkin.LightEdge);
+        }
+
+        private void DrawTri(Rect r, string dir)
+        {
+            float cy = r.y + r.height / 2f;
+            float cx = r.x + r.width / 2f;
+            for (int i = 0; i <= 2; i++)
+            {
+                int h = 1 + i * 2;
+                float x = dir == "left" ? cx - 2 + i : cx + 1 - i;
+                LpSkin.Fill(new Rect(x, cy - h / 2f + 0.5f, 1, h), LpSkin.Black);
+            }
+        }
+
+        private void DrawCombo(Rect r, string text)
+        {
+            LpSkin.Fill(r, Color.white);
+            LpSkin.Sunken(r);
+            GUI.Label(new Rect(r.x + 3, r.y + 2, r.width - 20, 14), text, LpUi.Black10);
+            Rect arrow = new Rect(r.xMax - 16, r.y, 16, r.height);
+            LpSkin.Raised(arrow);
+            GUI.Label(new Rect(arrow.x + 4, arrow.y + 1, arrow.width - 4, 14), "v", LpUi.Black10);
+        }
+
+        // The driver label sits at the bottom-left of toolbar row 2, on the tab row.
+        public void DrawDriverLabel(Rect area)
+        {
+            GUI.Label(new Rect(8, area.yMax - 12, 200, 12), "Driver: CSS DDE-Link", LpUi.Black10);
+        }
+
+        // ---- status bar ----
+        public void DrawStatusBar(Rect area, string hint, string[] fileTabs, string scanField, string modeField)
+        {
+            LpSkin.Fill(area, LpSkin.Chrome);
+            LpSkin.HLine(area.x, area.y, area.width, LpSkin.DarkGray);
+            GUI.Label(new Rect(6, area.y + 4, 300, 16), hint, LpUi.Black10);
+            float x = 265;
+            foreach (string t in fileTabs)
+            {
+                Rect r = new Rect(x, area.y + 2, 10 + t.Length * 7, area.height - 4);
+                LpSkin.Raised(r);
+                GUI.Label(new Rect(r.x + 5, r.y + 1, r.width - 6, 16), t, LpUi.Black10);
+                x += r.width;
+            }
+            x += 14;
+            Rect f1 = new Rect(x, area.y + 2, 44, area.height - 4);
+            LpSkin.Sunken(f1);
+            GUI.Label(new Rect(f1.x + 4, f1.y + 1, f1.width - 6, 16), scanField, LpUi.Black10);
+            x += f1.width + 10;
+            Rect f2 = new Rect(x, area.y + 2, 26, area.height - 4);
+            LpSkin.Sunken(f2);
+            GUI.Label(new Rect(f2.x + 4, f2.y + 1, f2.width - 6, 16), modeField, LpUi.Black10);
+        }
+
+        // ---- MDI child title bar ----
+        public void DrawChildTitle(Rect area, string title, out Rect content)
+        {
+            Rect titleBar = new Rect(area.x, area.y, area.width, 18);
+            GUI.DrawTexture(titleBar, LpSkin.TitleGradient(18), ScaleMode.StretchToFill);
+            // small app icon: blue square with white ladder lines
+            Rect ic = new Rect(titleBar.x + 3, titleBar.y + 2, 14, 14);
+            LpSkin.Fill(ic, new Color32(0x00, 0x00, 0x80, 0xFF));
+            LpSkin.HLine(ic.x + 2, ic.y + 4, 10, Color.white);
+            LpSkin.HLine(ic.x + 2, ic.y + 9, 10, Color.white);
+            LpSkin.VLine(ic.x + 5, ic.y + 2, 10, Color.white);
+            GUI.Label(new Rect(titleBar.x + 20, titleBar.y + 2, titleBar.width - 90, 14), title, LpUi.Black10);
+            float bx = titleBar.xMax - 54;
+            DrawTitleButton(new Rect(bx, titleBar.y + 2, 16, 14), "min");
+            DrawTitleButton(new Rect(bx + 18, titleBar.y + 2, 16, 14), "max");
+            DrawTitleButton(new Rect(bx + 36, titleBar.y + 2, 16, 14), "close");
+            content = new Rect(area.x, area.y + 18, area.width, area.height - 18);
+        }
+
+        private void DrawTitleButton(Rect r, string kind)
+        {
+            LpSkin.Raised(r);
+            if (kind == "min") LpSkin.Fill(new Rect(r.x + 4, r.y + 10, 6, 2), LpSkin.Black);
+            else if (kind == "max")
+            {
+                LpSkin.Fill(new Rect(r.x + 4, r.y + 3, 8, 1), LpSkin.Black);
+                LpSkin.Fill(new Rect(r.x + 4, r.y + 3, 1, 8), LpSkin.Black);
+                LpSkin.Fill(new Rect(r.x + 11, r.y + 3, 1, 8), LpSkin.Black);
+                LpSkin.Fill(new Rect(r.x + 4, r.y + 10, 8, 1), LpSkin.Black);
+            }
+            else
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    LpSkin.Fill(new Rect(r.x + 4 + i, r.y + 3 + i, 1, 1), LpSkin.Black);
+                    LpSkin.Fill(new Rect(r.x + 11 - i, r.y + 3 + i, 1, 1), LpSkin.Black);
+                }
+            }
+        }
+
+        // ---- Win9x scroll bars ----
+        public float ScrollV(Rect rect, float scroll, float viewH, float contentH)
+        {
+            LpSkin.Fill(rect, LpSkin.Chrome);
+            DrawScrollArrow(new Rect(rect.x, rect.y, rect.width, 16), "up");
+            DrawScrollArrow(new Rect(rect.x, rect.yMax - 16, rect.width, 16), "down");
+            float trackY = rect.y + 16;
+            float trackH = rect.height - 32;
+
+            if (contentH <= viewH)
+            {
+                // fits: full-length thumb, no scrolling
+                LpSkin.Fill(new Rect(rect.x + 1, trackY, rect.width - 2, trackH), LpSkin.FaceGray);
+                return 0;
+            }
+
+            float thumbH = Mathf.Max(20, trackH * viewH / contentH);
+            float maxScroll = contentH - viewH;
+            float thumbY = trackY + (trackH - thumbH) * (scroll / maxScroll);
+            Rect thumb = new Rect(rect.x + 1, thumbY, rect.width - 2, thumbH);
+            LpSkin.Fill(thumb, LpSkin.FaceGray);
+            if (Event.current.type == EventType.MouseDown && thumb.Contains(Event.current.mousePosition))
+            {
+                _dragV = true; _dragVOffset = Event.current.mousePosition.y - thumbY; _dragVViewH = viewH; _dragVContentH = contentH; _dragVTrackY = trackY; _dragVTrackH = trackH; _dragVThumbH = thumbH;
+                Event.current.Use();
+            }
+            if (_dragV && Event.current.type == EventType.MouseDrag)
+            {
+                float ny = Event.current.mousePosition.y - _dragVOffset;
+                scroll = (ny - _dragVTrackY) / (_dragVTrackH - _dragVThumbH) * (_dragVContentH - _dragVViewH);
+                scroll = Mathf.Clamp(scroll, 0, _dragVContentH - _dragVViewH);
+                Event.current.Use();
+            }
+            if (Event.current.type == EventType.MouseUp && _dragV) { _dragV = false; Event.current.Use(); }
+            return scroll;
+        }
+
+        private bool _dragV;
+        private float _dragVOffset, _dragVViewH, _dragVContentH, _dragVTrackY, _dragVTrackH, _dragVThumbH;
+
+        // Static horizontal scrollbar (content fits): arrows + full-length thumb.
+        public void ScrollHStatic(Rect rect)
+        {
+            LpSkin.Fill(rect, LpSkin.Chrome);
+            LpSkin.Raised(new Rect(rect.x, rect.y, 16, rect.height));
+            LpSkin.Raised(new Rect(rect.xMax - 16, rect.y, 16, rect.height));
+            float cy = rect.y + rect.height / 2f;
+            float lcx = rect.x + 8;
+            for (int i = 0; i <= 3; i++)
+            {
+                int h = 1 + i * 2;
+                LpSkin.Fill(new Rect(lcx - 3 + i, cy - h / 2f + 0.5f, 1, h), LpSkin.Black);
+            }
+            float rcx = rect.xMax - 8;
+            for (int i = 0; i <= 3; i++)
+            {
+                int h = 1 + i * 2;
+                LpSkin.Fill(new Rect(rcx + 2 - i, cy - h / 2f + 0.5f, 1, h), LpSkin.Black);
+            }
+            Rect thumb = new Rect(rect.x + 17, rect.y + 1, rect.width - 34, rect.height - 2);
+            LpSkin.Fill(thumb, LpSkin.FaceGray);
+        }
+
+        private void DrawScrollArrow(Rect r, string dir)
+        {
+            LpSkin.Raised(r);
+            float cx = r.x + r.width / 2;
+            float cy = r.y + r.height / 2;
+            for (int i = 0; i < 4; i++)
+            {
+                float w = 8 - i * 2;
+                if (dir == "up") LpSkin.Fill(new Rect(cx - w / 2, cy + 2 - i, w, 1), LpSkin.Black);
+                else LpSkin.Fill(new Rect(cx - w / 2, cy - 3 + i, w, 1), LpSkin.Black);
+            }
+        }
+
+        // ---- toolbar icons ----
+        private void DrawIcon(string kind, Rect r, Color k)
+        {
+            switch (kind)
+            {
+                case "new":
+                    LpSkin.Fill(new Rect(r.x + 6, r.y + 3, 10, 14), Color.white);
+                    LpSkin.VLine(r.x + 6, r.y + 3, 14, k); LpSkin.VLine(r.x + 15, r.y + 3, 14, k);
+                    LpSkin.HLine(r.x + 6, r.y + 3, 10, k); LpSkin.HLine(r.x + 6, r.y + 16, 10, k);
+                    LpSkin.Fill(new Rect(r.x + 12, r.y + 3, 4, 4), LpSkin.Chrome);
+                    LpSkin.HLine(r.x + 12, r.y + 3, 4, k); LpSkin.VLine(r.x + 12, r.y + 3, 4, k);
+                    break;
+                case "open":
+                    LpSkin.Fill(new Rect(r.x + 4, r.y + 7, 14, 9), new Color32(0xFF, 0xD0, 0x60, 0xFF));
+                    LpSkin.Fill(new Rect(r.x + 4, r.y + 5, 6, 3), new Color32(0xFF, 0xD0, 0x60, 0xFF));
+                    LpSkin.HLine(r.x + 4, r.y + 7, 14, k); LpSkin.VLine(r.x + 4, r.y + 7, 9, k);
+                    LpSkin.VLine(r.x + 17, r.y + 7, 9, k); LpSkin.HLine(r.x + 4, r.y + 15, 14, k);
+                    break;
+                case "save":
+                    LpSkin.Fill(new Rect(r.x + 4, r.y + 4, 14, 14), new Color32(0x60, 0x60, 0x90, 0xFF));
+                    LpSkin.Fill(new Rect(r.x + 7, r.y + 4, 8, 6), Color.white);
+                    LpSkin.Fill(new Rect(r.x + 13, r.y + 5, 2, 4), new Color32(0x60, 0x60, 0x90, 0xFF));
+                    LpSkin.Fill(new Rect(r.x + 7, r.y + 12, 8, 5), Color.white);
+                    break;
+                case "print":
+                    LpSkin.Fill(new Rect(r.x + 5, r.y + 8, 12, 6), LpSkin.DarkGray);
+                    LpSkin.Fill(new Rect(r.x + 7, r.y + 4, 8, 5), Color.white);
+                    LpSkin.Fill(new Rect(r.x + 7, r.y + 13, 8, 5), Color.white);
+                    LpSkin.HLine(r.x + 5, r.y + 8, 12, k);
+                    break;
+                case "cut":
+                    LpSkin.Fill(new Rect(r.x + 6, r.y + 5, 3, 8), k);
+                    LpSkin.Fill(new Rect(r.x + 12, r.y + 5, 3, 8), k);
+                    LpSkin.Fill(new Rect(r.x + 8, r.y + 12, 5, 3), k);
+                    break;
+                case "copy":
+                    LpSkin.Fill(new Rect(r.x + 5, r.y + 4, 9, 11), Color.white);
+                    LpSkin.VLine(r.x + 5, r.y + 4, 11, k); LpSkin.HLine(r.x + 5, r.y + 4, 9, k); LpSkin.VLine(r.x + 13, r.y + 4, 11, k); LpSkin.HLine(r.x + 5, r.y + 14, 9, k);
+                    LpSkin.Fill(new Rect(r.x + 9, r.y + 7, 8, 10), Color.white);
+                    LpSkin.VLine(r.x + 9, r.y + 7, 10, k); LpSkin.HLine(r.x + 9, r.y + 7, 8, k); LpSkin.VLine(r.x + 16, r.y + 7, 10, k); LpSkin.HLine(r.x + 9, r.y + 16, 8, k);
+                    break;
+                case "paste":
+                    LpSkin.Fill(new Rect(r.x + 5, r.y + 5, 10, 12), new Color32(0xC0, 0x80, 0x40, 0xFF));
+                    LpSkin.Fill(new Rect(r.x + 8, r.y + 3, 6, 4), LpSkin.DarkGray);
+                    LpSkin.Fill(new Rect(r.x + 9, r.y + 8, 8, 9), Color.white);
+                    LpSkin.VLine(r.x + 9, r.y + 8, 9, k); LpSkin.HLine(r.x + 9, r.y + 8, 8, k); LpSkin.VLine(r.x + 16, r.y + 8, 9, k); LpSkin.HLine(r.x + 9, r.y + 16, 8, k);
+                    break;
+                case "wrench":
+                    for (int i = 0; i < 10; i++) LpSkin.Fill(new Rect(r.x + 6 + i, r.y + 14 - i, 2, 2), LpSkin.DarkGray);
+                    LpSkin.Fill(new Rect(r.x + 12, r.y + 3, 6, 5), LpSkin.DarkGray);
+                    LpSkin.Fill(new Rect(r.x + 14, r.y + 4, 3, 3), LpSkin.Chrome);
+                    break;
+                case "zoomin":
+                case "zoomout":
+                    DrawRing(r.x + 6, r.y + 4, 8, k);
+                    for (int i = 0; i < 5; i++) LpSkin.Fill(new Rect(r.x + 13 + i, r.y + 12 + i, 2, 1), k);
+                    if (kind == "zoomin") { LpSkin.Fill(new Rect(r.x + 9, r.y + 7, 3, 1), k); LpSkin.Fill(new Rect(r.x + 10, r.y + 6, 1, 3), k); }
+                    else { LpSkin.Fill(new Rect(r.x + 9, r.y + 7, 3, 1), k); }
+                    break;
+            }
+        }
+
+        private void DrawRing(float cx, float cy, int d, Color c)
+        {
+            LpSkin.Fill(new Rect(cx + 2, cy, d - 4, 1), c);
+            LpSkin.Fill(new Rect(cx + 2, cy + d - 1, d - 4, 1), c);
+            LpSkin.Fill(new Rect(cx, cy + 2, 1, d - 4), c);
+            LpSkin.Fill(new Rect(cx + d - 1, cy + 2, 1, d - 4), c);
+            LpSkin.Fill(new Rect(cx + 1, cy + 1, 1, 1), c);
+            LpSkin.Fill(new Rect(cx + d - 2, cy + 1, 1, 1), c);
+            LpSkin.Fill(new Rect(cx + 1, cy + d - 2, 1, 1), c);
+            LpSkin.Fill(new Rect(cx + d - 2, cy + d - 2, 1, 1), c);
+        }
+
+        private void DrawInstrGlyph(string g, Rect r)
+        {
+            float cx = r.x + r.width / 2;
+            float cy = r.y + r.height / 2;
+            switch (g)
+            {
+                // first two palette glyphs render blue (selected-instruction highlight)
+                case "hline": LpSkin.HLine(r.x + 4, cy, r.width - 8, LpSkin.LogicBlue); break;
+                case "box":
+                    LpSkin.Fill(new Rect(cx - 5, cy - 4, 10, 8), Color.white);
+                    LpSkin.HLine(cx - 5, cy - 4, 10, LpSkin.LogicBlue); LpSkin.HLine(cx - 5, cy + 3, 10, LpSkin.LogicBlue);
+                    LpSkin.VLine(cx - 5, cy - 4, 8, LpSkin.LogicBlue); LpSkin.VLine(cx + 4, cy - 4, 8, LpSkin.LogicBlue);
+                    break;
+                case "pipe":
+                    LpSkin.VLine(cx - 5, cy - 5, 10, LpSkin.Black); LpSkin.VLine(cx + 4, cy - 5, 10, LpSkin.Black);
+                    LpSkin.HLine(cx - 2, cy, 4, LpSkin.Black);
+                    break;
+                case "arrow":
+                    LpSkin.HLine(cx - 6, cy, 8, LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx + 2, cy - 2, 1, 5), LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx + 1, cy - 1, 1, 3), LpSkin.Black);
+                    LpSkin.VLine(cx + 5, cy - 5, 10, LpSkin.Black);
+                    break;
+                case "coil":
+                    LpSkin.HLine(cx - 7, cy, 4, LpSkin.Black); LpSkin.HLine(cx + 3, cy, 4, LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx - 3, cy - 4, 1, 8), LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx + 2, cy - 4, 1, 8), LpSkin.Black);
+                    break;
+                case "xic":
+                case "xio":
+                    LpSkin.HLine(cx - 7, cy, 4, LpSkin.Black); LpSkin.HLine(cx + 3, cy, 4, LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx - 3, cy - 4, 2, 8), LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx - 3, cy - 4, 3, 1), LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx - 3, cy + 3, 3, 1), LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx + 2, cy - 4, 2, 8), LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx + 1, cy - 4, 3, 1), LpSkin.Black);
+                    LpSkin.Fill(new Rect(cx + 1, cy + 3, 3, 1), LpSkin.Black);
+                    if (g == "xio") for (int i = 0; i < 6; i++) LpSkin.Fill(new Rect(cx - 2 + i, cy + 3 - i, 1, 1), LpSkin.Black);
+                    break;
+                case "osr":
+                    GUI.Label(new Rect(r.x + 2, r.y + 3, r.width - 3, 16), "OSR", LpUi.Black10);
+                    break;
+            }
+        }
+    }
+}
