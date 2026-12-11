@@ -42,7 +42,10 @@ namespace LadderSim.Unity
             Application.runInBackground = true;
             // Windowed at the original app's captured client size so the layout
             // metrics line up 1:1 with the reference capture.
-            Screen.SetResolution(1552, 832, false);
+            // client height matches the original window's client (832 minus the
+            // 31px window title bar) so replica captures line up 1:1 with the
+            // original's client frame
+            Screen.SetResolution(1552, 801, false);
             // Vsync off: an occluded window would otherwise block Present and stall the frame loop.
             QualitySettings.vSyncCount = 0;
 

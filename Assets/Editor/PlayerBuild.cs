@@ -19,7 +19,8 @@ public class PlayerBuild
     public static void BuildWindows()
     {
         PlayerSettings.companyName = "LadderSim";
-        PlayerSettings.productName = "LadderSim";
+        // OS caption text matches the original window title
+        PlayerSettings.productName = "TLP LogixPro Simulator";
         // Unity 4.5 shows a resolution/configuration dialog at startup by default; kill it.
         PlayerSettings.displayResolutionDialog = ResolutionDialogSetting.Disabled;
         PlayerSettings.defaultScreenWidth = 1280;

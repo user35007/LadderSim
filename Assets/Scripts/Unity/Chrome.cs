@@ -7,8 +7,11 @@ namespace LadderSim.Unity
 {
     public class Chrome
     {
-        public const int MenuH = 16;
-        public const int Tb1H = 28;
+        // Vertical stack measured off the original capture (client frame, i.e.
+        // original capture minus its 31px window caption): menu 0..19, toolbar 1
+        // 20..49, toolbar 2 50..115, MDI from 116.
+        public const int MenuH = 20;
+        public const int Tb1H = 30;
         public const int Tb2H = 66;
         public const int StatusH = 22;
 
@@ -111,7 +114,7 @@ namespace LadderSim.Unity
         public void DrawToolbar1(Rect area)
         {
             LpSkin.Fill(area, LpSkin.Chrome);
-            float x = 8;
+            float x = 20;
             string[] kinds = new string[] { "new", "open", "save", "print", "", "cut", "copy", "paste" };
             foreach (string k in kinds)
             {
@@ -128,9 +131,9 @@ namespace LadderSim.Unity
             LpSkin.Fill(combo, Color.white);
             LpSkin.Sunken(combo);
             GUI.Label(new Rect(combo.x + 4, combo.y + 3, combo.width - 8, 16), "Text1", LpUi.Black12);
-            Rect wr = new Rect(434, area.y + 4, 22, 20); DrawIcon("wrench", wr, LpSkin.Black);
-            Rect zi = new Rect(462, area.y + 4, 22, 20); DrawIcon("zoomin", zi, LpSkin.Black);
-            Rect zo = new Rect(490, area.y + 4, 22, 20); DrawIcon("zoomout", zo, LpSkin.Black);
+            Rect wr = new Rect(427, area.y + 4, 22, 20); DrawIcon("wrench", wr, LpSkin.Black);
+            Rect zi = new Rect(457, area.y + 4, 22, 20); DrawIcon("zoomin", zi, LpSkin.Black);
+            Rect zo = new Rect(485, area.y + 4, 22, 20); DrawIcon("zoomout", zo, LpSkin.Black);
         }
 
         // ---- toolbar row 2 ----
@@ -139,16 +142,16 @@ namespace LadderSim.Unity
             LpSkin.Fill(area, LpSkin.Chrome);
 
             // etched group frame around the comm/force block
-            Etch(new Rect(4, area.y + 1, 284, 52));
+            Etch(new Rect(4, area.y + 1, 220, 44));
 
-            DrawCombo(new Rect(10, area.y + 4, 104, 18), "OFFLINE");
-            DrawCombo(new Rect(118, area.y + 4, 96, 18), "No Forces");
-            DrawCombo(new Rect(10, area.y + 26, 104, 18), "No Edits");
-            DrawCombo(new Rect(118, area.y + 26, 96, 18), "Forces Disabled");
+            DrawCombo(new Rect(10, area.y + 9, 104, 18), "OFFLINE");
+            DrawCombo(new Rect(118, area.y + 9, 96, 18), "No Forces");
+            DrawCombo(new Rect(10, area.y + 34, 104, 18), "No Edits");
+            DrawCombo(new Rect(118, area.y + 34, 96, 18), "Forces Disabled");
 
-            // color grid widget
-            Rect grid = new Rect(228, area.y + 2, 52, 42);
-            LpSkin.Fill(grid, LpSkin.Chrome);
+            // color grid widget: black panel with swatches and yellow ladder rails
+            Rect grid = new Rect(228, area.y + 2, 54, 44);
+            LpSkin.Fill(grid, Color.black);
             Color[] pal = new Color[]
             {
                 new Color32(0x00,0x80,0x00,0xFF), new Color32(0x80,0x00,0x00,0xFF), new Color32(0xFF,0xFF,0x00,0xFF), new Color32(0x00,0x80,0x80,0xFF),
@@ -159,9 +162,20 @@ namespace LadderSim.Unity
             for (int i = 0; i < 16; i++)
             {
                 int cx = i % 4, cy = i / 4;
-                LpSkin.Fill(new Rect(grid.x + 2 + cx * 12, grid.y + 2 + cy * 10, 11, 9), pal[i]);
+                LpSkin.Fill(new Rect(grid.x + 3 + cx * 12, grid.y + 4 + cy * 9, 11, 8), pal[i]);
             }
-            GUI.Label(new Rect(grid.x, grid.y + 43, 60, 14), "Node: lo", LpUi.Black10);
+            // yellow ladder rails over the swatches
+            LpSkin.Fill(new Rect(grid.x + 16, grid.y, 3, grid.height), new Color32(0xE0, 0xC0, 0x20, 0xFF));
+            LpSkin.Fill(new Rect(grid.x + 34, grid.y, 3, grid.height), new Color32(0xE0, 0xC0, 0x20, 0xFF));
+            GUI.Label(new Rect(241, area.y + 55, 60, 14), "Node: lo", LpUi.Black10);
+
+            // small round-arrow reset button at the top right of toolbar 2
+            Rect rb = new Rect(622, area.y + 4, 18, 12);
+            LpSkin.Raised(rb);
+            LpSkin.Fill(new Rect(rb.x + 5, rb.y + 3, 8, 1), LpSkin.LogicBlue);
+            LpSkin.Fill(new Rect(rb.x + 12, rb.y + 4, 1, 5), LpSkin.LogicBlue);
+            LpSkin.Fill(new Rect(rb.x + 5, rb.y + 8, 7, 1), LpSkin.LogicBlue);
+            LpSkin.Fill(new Rect(rb.x + 4, rb.y + 7, 1, 4), LpSkin.LogicBlue);
 
             // instruction buttons
             float bx = 332;
@@ -176,12 +190,12 @@ namespace LadderSim.Unity
             }
 
             // category tabs (white faces, like the original)
-            float tx = 308;
+            float tx = 286;
             string[] tabs = new string[] { "User", "Bit", "Timer/Counter", "Input/Output", "Compare", "Con" };
             foreach (string t in tabs)
             {
                 float w = 10 + t.Length * 7;
-                Rect r = new Rect(tx, area.y + 44, w, 18);
+                Rect r = new Rect(tx, area.y + 41, w, 20);
                 LpSkin.Fill(r, Color.white);
                 LpSkin.Fill(new Rect(r.x, r.y, r.width, 1), LpSkin.LightEdge);
                 LpSkin.Fill(new Rect(r.x, r.y, 1, r.height), LpSkin.LightEdge);
@@ -190,10 +204,10 @@ namespace LadderSim.Unity
                 GUI.Label(new Rect(r.x + 5, r.y + 2, r.width - 6, 14), t, LpUi.Black10);
                 tx += w;
             }
-            Rect sp = new Rect(tx + 2, area.y + 44, 14, 18);
+            Rect sp = new Rect(tx + 2, area.y + 41, 14, 20);
             LpSkin.Raised(sp);
             DrawTri(sp, "left");
-            Rect sp2 = new Rect(sp.xMax, area.y + 44, 14, 18);
+            Rect sp2 = new Rect(sp.xMax, area.y + 41, 14, 20);
             LpSkin.Raised(sp2);
             DrawTri(sp2, "right");
         }
@@ -232,7 +246,7 @@ namespace LadderSim.Unity
         // The driver label sits at the bottom-left of toolbar row 2, on the tab row.
         public void DrawDriverLabel(Rect area)
         {
-            GUI.Label(new Rect(8, area.yMax - 12, 200, 12), "Driver: CSS DDE-Link", LpUi.Black10);
+            GUI.Label(new Rect(20, area.y + 55, 200, 12), "Driver: CSS DDE-Link", LpUi.Black10);
         }
 
         // ---- status bar ----
@@ -262,39 +276,44 @@ namespace LadderSim.Unity
         // ---- MDI child title bar ----
         public void DrawChildTitle(Rect area, string title, out Rect content)
         {
-            Rect titleBar = new Rect(area.x, area.y, area.width, 18);
-            GUI.DrawTexture(titleBar, LpSkin.TitleGradient(18), ScaleMode.StretchToFill);
-            // small app icon: blue square with white ladder lines
-            Rect ic = new Rect(titleBar.x + 3, titleBar.y + 2, 14, 14);
-            LpSkin.Fill(ic, new Color32(0x00, 0x00, 0x80, 0xFF));
-            LpSkin.HLine(ic.x + 2, ic.y + 4, 10, Color.white);
-            LpSkin.HLine(ic.x + 2, ic.y + 9, 10, Color.white);
-            LpSkin.VLine(ic.x + 5, ic.y + 2, 10, Color.white);
-            GUI.Label(new Rect(titleBar.x + 20, titleBar.y + 2, titleBar.width - 90, 14), title, LpUi.Black10);
-            float bx = titleBar.xMax - 54;
-            DrawTitleButton(new Rect(bx, titleBar.y + 2, 16, 14), "min");
-            DrawTitleButton(new Rect(bx + 18, titleBar.y + 2, 16, 14), "max");
-            DrawTitleButton(new Rect(bx + 36, titleBar.y + 2, 16, 14), "close");
-            content = new Rect(area.x, area.y + 18, area.width, area.height - 18);
+            // measured: 25px bar, highlight row on top, gradient below
+            Rect titleBar = new Rect(area.x, area.y, area.width, 25);
+            GUI.DrawTexture(titleBar, LpSkin.TitleGradient(25), ScaleMode.StretchToFill);
+            LpSkin.HLine(titleBar.x, titleBar.y, titleBar.width, new Color32(0xE2, 0xE6, 0xEF, 0xFF));
+            // icon: cyan / black / white bars (measured 10px wide at child+8)
+            LpSkin.Fill(new Rect(titleBar.x + 8, titleBar.y + 3, 2, 16), new Color32(0x00, 0xFF, 0xFF, 0xFF));
+            LpSkin.Fill(new Rect(titleBar.x + 10, titleBar.y + 3, 4, 16), Color.black);
+            LpSkin.Fill(new Rect(titleBar.x + 14, titleBar.y + 3, 4, 16), Color.white);
+            GUI.Label(new Rect(titleBar.x + 19, titleBar.y + 4, titleBar.width - 130, 16), title, LpUi.Black10);
+            // caption buttons: 32x18 at y+3, right-aligned with 4px margin
+            float by = titleBar.y + 3;
+            DrawTitleButton(new Rect(titleBar.xMax - 36, by, 32, 18), "close");
+            DrawTitleButton(new Rect(titleBar.xMax - 70, by, 32, 18), "max");
+            DrawTitleButton(new Rect(titleBar.xMax - 104, by, 32, 18), "min");
+            content = new Rect(area.x, area.y + 25, area.width, area.height - 25);
         }
 
         private void DrawTitleButton(Rect r, string kind)
         {
-            LpSkin.Raised(r);
-            if (kind == "min") LpSkin.Fill(new Rect(r.x + 4, r.y + 10, 6, 2), LpSkin.Black);
+            // gradient face with soft edges, grey glyph (measured)
+            LpSkin.Fill(r, new Color32(0xCB, 0xD8, 0xE7, 0xFF));
+            LpSkin.Fill(new Rect(r.x, r.y, r.width, 1), new Color32(0x96, 0xA0, 0xAB, 0xFF));
+            LpSkin.Fill(new Rect(r.x, r.yMax - 1, r.width, 1), new Color32(0xA7, 0xB1, 0xBC, 0xFF));
+            Color g = new Color32(0x63, 0x63, 0x63, 0xFF);
+            if (kind == "min") LpSkin.Fill(new Rect(r.x + 12, r.y + 10, 8, 2), g);
             else if (kind == "max")
             {
-                LpSkin.Fill(new Rect(r.x + 4, r.y + 3, 8, 1), LpSkin.Black);
-                LpSkin.Fill(new Rect(r.x + 4, r.y + 3, 1, 8), LpSkin.Black);
-                LpSkin.Fill(new Rect(r.x + 11, r.y + 3, 1, 8), LpSkin.Black);
-                LpSkin.Fill(new Rect(r.x + 4, r.y + 10, 8, 1), LpSkin.Black);
+                LpSkin.Fill(new Rect(r.x + 11, r.y + 5, 10, 1), g);
+                LpSkin.Fill(new Rect(r.x + 11, r.y + 12, 10, 1), g);
+                LpSkin.Fill(new Rect(r.x + 11, r.y + 5, 1, 8), g);
+                LpSkin.Fill(new Rect(r.x + 20, r.y + 5, 1, 8), g);
             }
             else
             {
                 for (int i = 0; i < 8; i++)
                 {
-                    LpSkin.Fill(new Rect(r.x + 4 + i, r.y + 3 + i, 1, 1), LpSkin.Black);
-                    LpSkin.Fill(new Rect(r.x + 11 - i, r.y + 3 + i, 1, 1), LpSkin.Black);
+                    LpSkin.Fill(new Rect(r.x + 12 + i, r.y + 5 + i, 1, 1), g);
+                    LpSkin.Fill(new Rect(r.x + 19 - i, r.y + 5 + i, 1, 1), g);
                 }
             }
         }

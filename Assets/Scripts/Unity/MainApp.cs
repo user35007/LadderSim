@@ -25,6 +25,9 @@ namespace LadderSim.Unity
 
         void Start()
         {
+            // the borderless window may never grab foreground; without this the
+            // frame loop (and capture) stalls whenever focus is elsewhere
+            Application.runInBackground = true;
             _ctrl = GetComponent<PlcController>();
             if (_ctrl == null) _ctrl = gameObject.AddComponent<PlcController>();
 
@@ -41,6 +44,22 @@ namespace LadderSim.Unity
                 else if (b == 1) _ctrl.PressDoorClose();
                 else if (b == 2) _ctrl.PressDoorStop();
             };
+            Mark("start");
+        }
+
+        private int _guiFrames;
+
+        private static void Mark(string s)
+        {
+            try
+            {
+                System.IO.File.AppendAllText(
+                    System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.Combine(Application.dataPath, ".."), "debug_markers.txt")),
+                    s + "\n");
+            }
+            catch
+            {
+            }
         }
 
         void Update()
@@ -60,7 +79,8 @@ namespace LadderSim.Unity
             // Capture frames early: occluded runs stall the frame loop unpredictably.
             if (_captureEnabled && _captureCount < 4 && Time.time > 1.2f + _captureCount * 1.6f)
             {
-                Application.CaptureScreenshot("capture" + _captureCount + ".png");
+                // absolute path: relative names land in the caller's cwd
+                Application.CaptureScreenshot(System.IO.Path.Combine(Application.dataPath, "capture" + _captureCount + ".png"));
                 _captureCount++;
             }
         }
@@ -98,6 +118,20 @@ namespace LadderSim.Unity
 
         void OnGUI()
         {
+            try
+            {
+                OnGUIInner();
+            }
+            catch (System.Exception e)
+            {
+                Mark("gui-exception: " + e);
+            }
+        }
+
+        void OnGUIInner()
+        {
+            if (_guiFrames % 60 == 0) Mark("gui");
+            _guiFrames++;
             if (_ctrl == null || _ctrl.Memory == null) return;
             LpUi.Ensure();
 
@@ -114,6 +148,10 @@ namespace LadderSim.Unity
             LpSkin.Fill(screen, LpSkin.Chrome);
 
             Rect rest = screen;
+
+            // NOTE: the window title bar is the OS caption (product name set to
+            // "TLP LogixPro Simulator"); the client frame starts at the menu bar
+            // and aligns 1:1 with the original capture minus its 31px caption.
 
             // menu bar
             Rect menuRect = new Rect(rest.x, rest.y, rest.width, Chrome.MenuH);
@@ -143,9 +181,12 @@ namespace LadderSim.Unity
             Rect mdi = new Rect(rest.x + 8, rest.y + 2, rest.width - 16, rest.height - 9);
             LpSkin.Fill(mdi, LpSkin.MdiBack);
 
-            float childW = (mdi.width - 12f) * 0.45f;
-            Rect lChild = new Rect(mdi.x, mdi.y, childW, mdi.height);
-            Rect rChild = new Rect(lChild.xMax + 4, mdi.y, mdi.width - childW - 4, mdi.height);
+            // measured off the original: left child spans x 9..703 so the sim
+            // canvas (content inset +2, scrollbar 16) lands its purple frame at
+            // 11..685 like the capture
+            float childW = 694f;
+            Rect lChild = new Rect(mdi.x + 1, mdi.y, childW, mdi.height);
+            Rect rChild = new Rect(lChild.xMax + 4, mdi.y, mdi.width - childW - 5, mdi.height);
 
             DrawSimChild(lChild);
             DrawLadderChild(rChild);

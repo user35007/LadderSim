@@ -14,6 +14,8 @@ namespace LadderSim.Unity
         public static GUIStyle Art8Right;
         public static GUIStyle Art8White;
         public static GUIStyle Art8Center;
+        public static GUIStyle Art7;
+        public static GUIStyle Art7White;
 
         private static bool _ready;
 
@@ -58,6 +60,15 @@ namespace LadderSim.Unity
 
             Art8Center = new GUIStyle(Art8);
             Art8Center.alignment = TextAnchor.MiddleCenter;
+
+            // Small face for the door panel / operator-button labels.
+            Art7 = new GUIStyle(GUI.skin.label);
+            Art7.fontSize = 7;
+            Art7.normal.textColor = Color.black;
+            Art7.alignment = TextAnchor.MiddleLeft;
+
+            Art7White = new GUIStyle(Art7);
+            Art7White.normal.textColor = Color.white;
         }
     }
 }
