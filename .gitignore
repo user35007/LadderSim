@@ -6,6 +6,7 @@
 
 # .NET / IDE
 [Bb]in/
+[Oo]bj/
 *.csproj
 *.sln
 *.user
