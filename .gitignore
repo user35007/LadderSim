@@ -24,3 +24,5 @@ init.log
 /Build/debug_markers.txt
 
 /.reference/
+
+/Build/*.rsl

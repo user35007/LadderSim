@@ -40,6 +40,13 @@ namespace LadderSim.Unity
         private int _editRung = -1;          // instruction-edit dialog target
         private int _editInstr = -1;
 
+        // file-save name ("" = untitled, Save prompts), confirm + info payloads
+        private string _savedName = "";
+        private string _confirmMsg = "";
+        private int _confirmAction;
+        private string _infoTitle = "";
+        private string[] _infoLines = new string[0];
+
         // ---- debug telemetry / self-capture ----
         private bool _telemetryEnabled = false;
         private bool _captureEnabled = false;
@@ -204,15 +211,17 @@ namespace LadderSim.Unity
             if (_ctrl == null || _ctrl.Memory == null) return;
             LpUi.Ensure();
 
-            // Simulations menu lab switching / resets.
+            // Simulations menu lab switching / resets (12/13 confirm, as the
+            // original does: "Reset All Timers and Counters?",
+            // "Clear All Data Table Files?").
             if (_chrome.OpenSimLab >= 0)
             {
                 int lab = _chrome.OpenSimLab;
                 _chrome.OpenSimLab = -1;
                 if (lab == 0) _dialogMode = 1;
                 else if (lab == 11) _ctrl.ResetSimulation();
-                else if (lab == 12) _ctrl.ResetTimersAndCounters();
-                else if (lab == 13) _ctrl.ClearAllDataFiles();
+                else if (lab == 12) { _confirmAction = 2; _confirmMsg = "Reset All Timers and Counters?"; _dialogMode = 9; }
+                else if (lab == 13) { _confirmAction = 3; _confirmMsg = "Clear All Data Table Files?"; _dialogMode = 9; }
                 else { _ctrl.LoadLab(lab); ClearSelection(); }
             }
 
@@ -221,9 +230,12 @@ namespace LadderSim.Unity
             {
                 int fa = _chrome.FileAction;
                 _chrome.FileAction = -1;
-                if (fa == 1) OpenDialog();
-                else if (fa == 2 || fa == 3) OpenSaveDialog();
-                else if (fa == 0) { _ctrl.LoadProgramTextKeepLab(RslCodecWrite(new LadderProgram()), "LAD 2"); ClearSelection(); }
+                if (fa == 0) { _ctrl.LoadProgramTextKeepLab(RslCodecWrite(new LadderProgram()), "LAD 2"); _savedName = ""; ClearSelection(); }
+                else if (fa == 1) OpenDialog();
+                else if (fa == 3) SaveCurrent();
+                else if (fa == 4) Info("Save Rungs as Picture", new string[] { "Picture export (JPG/BMP) is not implemented in the replica." });
+                else if (fa == 6) Info("Print", new string[] { "Printing is not implemented in the replica." });
+                else if (fa == 7) { _confirmAction = 4; _confirmMsg = "Exit the LogixPro 500 Simulator?"; _dialogMode = 9; }
             }
 
             // Edit-menu and toolbar clipboard actions (consumed a frame late,
@@ -232,10 +244,10 @@ namespace LadderSim.Unity
             {
                 int ea = _chrome.EditAction;
                 _chrome.EditAction = -1;
-                if (ea == 0) UndoEdit();
-                else if (ea == 2) CutSelectedRung();
-                else if (ea == 3) CopySelectedRung();
-                else if (ea == 4) PasteRung();
+                if (ea == 0) CopySelectedRung();
+                else if (ea == 1) PasteRung();
+                else if (ea == 2) InsertRungBelow();
+                else if (ea == 3) AppendRung();
             }
             if (_chrome.ClipAction >= 0)
             {
@@ -254,20 +266,49 @@ namespace LadderSim.Unity
             {
                 int sa = _chrome.SettingsAction;
                 _chrome.SettingsAction = -1;
-                if (sa == 0) _dialogMode = 5;
-                else if (sa == 1) _dialogMode = 6;
+                if (sa >= 0 && sa < Chrome.SettingsItems.Length && !Chrome.SettingsItems[sa].HasChildren)
+                    Chrome.SettingsItems[sa].Checked = !Chrome.SettingsItems[sa].Checked;
             }
             if (_chrome.CommsAction >= 0)
             {
-                _chrome.CommsActive = _chrome.CommsAction;
+                int ca = _chrome.CommsAction;
                 _chrome.CommsAction = -1;
+                if (ca == 0) Info("Who is Active", new string[] { "The replica emulates a local PLC;", "no remote processors are on the link." });
+                else if (ca == 1) Chrome.CommsItems[1].Checked = !Chrome.CommsItems[1].Checked;
+                else if (ca == 2) Info("Download", new string[] { "Download to PLC is not implemented;", "the replica scans live edits immediately." });
+                else if (ca == 4) _ctrl.SetMode(PlcMode.Run);
+                else if (ca == 5) _ctrl.ClearAllDataFiles();
             }
             if (_chrome.HelpAction >= 0)
             {
                 int ha = _chrome.HelpAction;
                 _chrome.HelpAction = -1;
-                if (ha == 0) _dialogMode = 7;
-                else if (ha == 1) _dialogMode = 8;
+                if (ha == 0)
+                {
+                    try { System.Diagnostics.Process.Start("calc.exe"); } catch { }
+                }
+                else if (ha == 1) Info("Student Exercises", new string[] { "Bundled reference: docs/original-reference/ in the repo.", "The full exercise set ships with the original program." });
+                else if (ha == 8) _dialogMode = 8;
+                else Info("Help", new string[] { "Online help is not available in the replica.", "See docs/original-reference/ for extracted references." });
+            }
+            if (_chrome.SubPick >= 0)
+            {
+                int sm = _chrome.SubMenu, si = _chrome.SubItem, sp = _chrome.SubPick;
+                _chrome.SubPick = -1;
+                _chrome.SubMenu = -1;
+                _chrome.SubItem = -1;
+                if (sm == 3 && si == 3)
+                    Info("Fonts Size", new string[] { "The replica draws procedural fonts at a fixed size;", "condensed/small/regular/large are not implemented." });
+                else if (sm == 4 && si == 3)
+                {
+                    if (sp == 0) _ctrl.SetMode(PlcMode.Program);
+                    else if (sp == 1) _ctrl.RequestSingleScan();
+                    else if (sp == 2) _ctrl.SetMode(PlcMode.Run);
+                }
+            }
+            if (_dialogMode == 9 && Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Return)
+            {
+                RunConfirm();
             }
 
             // keep the selection inside the current program
@@ -420,29 +461,32 @@ namespace LadderSim.Unity
             }
             if (_dialogMode == 7)
             {
-                DrawInfoDialog("Contents", new string[]
-                {
-                    "Simulations menu:",
-                    "  I/O Simulator, Door Simulator, Silo Simulator,",
-                    "  Traffic, Batch, BCD I/O, Dual Compressor,",
-                    "  Bottle Line, Elevator (4flr).",
-                    "",
-                    "Ladder editor: click selects a rung, double-click edits",
-                    "a symbol; Del deletes; Ctrl+Z undoes; the palette places",
-                    "XIC/XIO/coil/OSR on the next canvas click.",
-                    "The File menu opens and saves RSLogix 500 ASCII .rsl files.",
-                });
+                DrawInfoDialog(_infoTitle, _infoLines);
                 return;
             }
             if (_dialogMode == 8)
             {
-                DrawInfoDialog("About...", new string[]
+                DrawInfoDialog("About the LogixPro Simulator", new string[]
                 {
-                    "LogixPro-500 PLC simulator replica",
-                    "Unity 4.5.4f1 Windows standalone, v1.0.1",
-                    "Original interface replicated pixel-for-pixel for study.",
-                    "Not affiliated with the original publisher.",
+                    "The LogixPro Simulator is an interactive educational",
+                    "replica of the LogixPro-500 PLC Simulator program.",
+                    "Original program: Bill Simpson, TheLearningPit (v1.87).",
+                    "This replica: Unity 4.5.4f1 standalone, v1.0.1.",
                 });
+                return;
+            }
+            if (_dialogMode == 9)
+            {
+                Rect cbox = new Rect(Screen.width * 0.5f - 170f, Screen.height * 0.5f - 60f, 340f, 120f);
+                LpSkin.Fill(cbox, LpSkin.FaceGray);
+                LpSkin.Raised(cbox);
+                LpSkin.Fill(new Rect(cbox.x + 2, cbox.y + 2, cbox.width - 4, 16), new Color32(0x00, 0x00, 0x7B, 0xFF));
+                GUI.Label(new Rect(cbox.x + 6, cbox.y + 3, cbox.width - 40, 14), "LogixPro", LpUi.Art8White);
+                GUI.Label(new Rect(cbox.x + 16, cbox.y + 32, cbox.width - 32, 30), _confirmMsg, LpUi.Black12);
+                DrawDialogButton(new Rect(cbox.x + cbox.width - 170f, cbox.y + cbox.height - 36f, 76f, 24f), "Yes",
+                    delegate { RunConfirm(); });
+                DrawDialogButton(new Rect(cbox.x + cbox.width - 90f, cbox.y + cbox.height - 36f, 76f, 24f), "No",
+                    delegate { _dialogMode = 0; });
                 return;
             }
             Rect box;
@@ -515,6 +559,7 @@ namespace LadderSim.Unity
                         {
                             string name = _dialogText.EndsWith(".rsl", StringComparison.OrdinalIgnoreCase) ? _dialogText : _dialogText + ".RSL";
                             System.IO.File.WriteAllText(System.IO.Path.Combine(WorkDir(), name), RslCodecWrite(_ctrl.Program));
+                            _savedName = name;
                         }
                         catch { }
                     }
@@ -649,6 +694,41 @@ namespace LadderSim.Unity
 
             DrawDialogButton(new Rect(box.x + box.width - 90f, box.y + box.height - 36f, 76f, 24f), "OK",
                 delegate { _dialogMode = 0; });
+        }
+
+        private void Info(string title, string[] lines)
+        {
+            _infoTitle = title;
+            _infoLines = lines;
+            _dialogMode = 7;
+        }
+
+        private void SaveCurrent()
+        {
+            if (_savedName.Length == 0) { OpenSaveDialog(); return; }
+            try
+            {
+                System.IO.File.WriteAllText(System.IO.Path.Combine(WorkDir(), _savedName), RslCodecWrite(_ctrl.Program));
+            }
+            catch { }
+        }
+
+        private void AppendRung()
+        {
+            LadderFile f = MainFile();
+            if (f == null) return;
+            PushUndo();
+            f.Rungs.Insert(f.Rungs.Count, new LadderRung());
+            _selRung = f.Rungs.Count - 1;
+            _selInstr = -1;
+        }
+
+        private void RunConfirm()
+        {
+            _dialogMode = 0;
+            if (_confirmAction == 2) _ctrl.ResetTimersAndCounters();
+            else if (_confirmAction == 3) _ctrl.ClearAllDataFiles();
+            else if (_confirmAction == 4) Application.Quit();
         }
 
         private LadderFile MainFile()

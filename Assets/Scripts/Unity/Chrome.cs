@@ -16,31 +16,114 @@ namespace LadderSim.Unity
         public const int StatusH = 22;
 
         public static readonly string[] MenuTitles = new string[] { "File", "Edit", "Simulations", "Settings", "Comms", "Help" };
-        public static readonly string[] FileItems = new string[] { "New", "Open...", "Save", "Save As...", "", "Exit" };
-        public static readonly string[] EditItems = new string[] { "Undo", "", "Cut", "Copy", "Paste" };
-        // The original Simulations menu, verbatim (separators as empty strings).
-        public static readonly string[] SimItems = new string[]
+
+        // One menu entry. Text == null is a separator; Children != null makes
+        // the entry a submenu parent; Accel is right-aligned shortcut text.
+        // Captions carry no '&' accelerator markers (the replica draws no
+        // underline), matching the visible original.
+        public class MenuItem
         {
-            "Welcome to ProSim II", "I/O Simulator", "Door Simulator", "Silo Simulator",
-            "Traffic Simulator", "Batch Simulator", "BCD I/O Simulator",
-            "Dual Compressor Simulator", "Bottle Line Simulator", "Elevator (4flr) Simulator",
-            "", "Reset Simulation", "Reset Timers and Counters", "Clear All Data Files (Data Table)",
+            public string Text;
+            public string Accel;
+            public MenuItem[] Children;
+            public bool Checked;
+            public MenuItem(string text) { Text = text; }
+            public MenuItem(string text, string accel) { Text = text; Accel = accel; }
+            public bool Separator { get { return Text == null; } }
+            public bool HasChildren { get { return Children != null; } }
+        }
+
+        private static MenuItem Sep() { return new MenuItem(null); }
+
+        private static MenuItem Sub(string text, string[] kids)
+        {
+            MenuItem m = new MenuItem(text);
+            m.Children = new MenuItem[kids.Length];
+            for (int i = 0; i < kids.Length; i++) m.Children[i] = new MenuItem(kids[i]);
+            return m;
+        }
+
+        // The original menus, verbatim from the running 1.87 build's designer
+        // string table and live dropdown captures (see
+        // docs/original-reference/menu-ground-truth.md).
+        public static readonly MenuItem[] FileItems = new MenuItem[]
+        {
+            new MenuItem("New...", "Ctrl+N"),
+            new MenuItem("Open...", "Ctrl+O"),
+            Sep(),
+            new MenuItem("Save", "Ctrl+S"),
+            new MenuItem("Save Rungs as Picture", "Ctrl+R"),
+            Sep(),
+            new MenuItem("Print", "Ctrl+P"),
+            new MenuItem("Exit"),
         };
-        public static readonly string[] SettingsItems = new string[] { "Options...", "Forces" };
-        public static readonly string[] CommsItems = new string[] { "Offline", "DDE Link", "DF1" };
-        public static readonly string[] HelpItems = new string[] { "Contents", "About..." };
+        public static readonly MenuItem[] EditItems = new MenuItem[]
+        {
+            new MenuItem("Copy"),
+            new MenuItem("Paste"),
+            new MenuItem("Insert Rung"),
+            new MenuItem("Append Rung"),
+        };
+        // The original Simulations menu, verbatim (separators as null).
+        public static readonly MenuItem[] SimItems = new MenuItem[]
+        {
+            new MenuItem("Welcome to ProSim II"),
+            new MenuItem("I/O Simulator"),
+            new MenuItem("Door Simulator"),
+            new MenuItem("Silo Simulator"),
+            new MenuItem("Traffic Simulator"),
+            new MenuItem("Batch Simulator"),
+            new MenuItem("BCD I/O Simulator"),
+            new MenuItem("Dual Compressor Simulator"),
+            new MenuItem("Bottle Line Simulator"),
+            new MenuItem("Elevator (4flr) Simulator"),
+            Sep(),
+            new MenuItem("Reset Simulation"),
+            new MenuItem("Reset Timers and Counters"),
+            new MenuItem("Clear All Data Files (Data Table)"),
+        };
+        public static readonly MenuItem[] SettingsItems = new MenuItem[]
+        {
+            new MenuItem("Enable Sound"),
+            new MenuItem("Enable Merlin"),
+            new MenuItem("Enable ScreenSaver"),
+            Sub("Fonts Size", new string[] { "condensed", "small", "regular", "large" }),
+        };
+        public static readonly MenuItem[] CommsItems = new MenuItem[]
+        {
+            new MenuItem("Who is Active"),
+            new MenuItem("Go Online"),
+            new MenuItem("Download    (to PLC)"),
+            Sub("Mode", new string[] { "Program", "Test Single", "Test Continuous" }),
+            new MenuItem("Clear Fault"),
+            new MenuItem("Clear Processor Memory"),
+        };
+        public static readonly MenuItem[] HelpItems = new MenuItem[]
+        {
+            new MenuItem("Calculator"),
+            new MenuItem("Student Exercises"),
+            new MenuItem("Online RSLogix Instruction Help"),
+            new MenuItem("Rockwell RsLogix Instruction Help"),
+            new MenuItem("AB SLC Instruction Set Reference Manual"),
+            new MenuItem("Frequently Asked Questions"),
+            new MenuItem("Online - Ordering and Purchasing Information"),
+            new MenuItem("Online - Check for available LogixPro updates"),
+            new MenuItem("About the LogixPro Simulator"),
+        };
 
         public int OpenMenu = -1;          // index into MenuTitles, -1 = closed
         public int OpenSimLab = -1;       // callback index for Simulations menu
-        public int FileAction = -1;       // callback index for File menu (0 new,1 open,2 save,3 save as)
-        public int EditAction = -1;       // callback index for Edit menu (0 undo,2 cut,3 copy,4 paste)
+        public int FileAction = -1;       // callback index for File menu
+        public int EditAction = -1;       // callback index for Edit menu
         public int ClipAction = -1;       // toolbar clipboard buttons (0 cut,1 copy,2 paste)
         public int PalettePick = -1;      // instruction picked from the palette (Pick* codes)
-        public int SettingsAction = -1;   // callback index for Settings menu (0 options,1 forces)
-        public int CommsAction = -1;      // callback index for Comms menu (0 offline,1 dde,2 df1)
-        public int HelpAction = -1;       // callback index for Help menu (0 contents,1 about)
-        public int CommsActive = 0;       // index of the selected comms driver
-        public string[] SimLabNames = SimItems;
+        public int SettingsAction = -1;   // callback index for Settings menu
+        public int CommsAction = -1;      // callback index for Comms menu
+        public int HelpAction = -1;       // callback index for Help menu
+        public int SubMenu = -1;          // menu index of the open submenu parent
+        public int SubItem = -1;          // item index within that menu
+        public int SubPick = -1;          // child index picked in the submenu
+        public string[] SimLabNames = null;
 
         // palette pick codes (the unambiguous glyphs)
         public const int PickXic = 1;
@@ -78,16 +161,24 @@ namespace LadderSim.Unity
         private Rect DropRect(Rect menuArea)
         {
             if (OpenMenu < 0) return new Rect(0, 0, 0, 0);
-            string[] items = ItemsFor(OpenMenu);
-            float x = MenuX[OpenMenu];
-            float y = menuArea.yMax;
-            float w = 110;
-            for (int i = 0; i < items.Length; i++) w = Mathf.Max(w, 20 + items[i].Length * 7);
-            float h = items.Length * 18 + 2;
-            return new Rect(x, y, w, h);
+            MenuItem[] items = ItemsFor(OpenMenu);
+            return new Rect(MenuX[OpenMenu], menuArea.yMax, DropW(items), items.Length * 18 + 2);
         }
 
-        private string[] ItemsFor(int menu)
+        private static float DropW(MenuItem[] items)
+        {
+            float w = 110;
+            for (int i = 0; i < items.Length; i++)
+            {
+                if (items[i].Separator) continue;
+                float need = 46 + items[i].Text.Length * 7;
+                if (items[i].Accel != null) need += items[i].Accel.Length * 7 + 20;
+                w = Mathf.Max(w, need);
+            }
+            return w;
+        }
+
+        private MenuItem[] ItemsFor(int menu)
         {
             if (menu == 0) return FileItems;
             if (menu == 1) return EditItems;
@@ -100,51 +191,89 @@ namespace LadderSim.Unity
         public void DrawOpenDropdown(Rect menuArea)
         {
             if (OpenMenu < 0) return;
-            string[] items;
-            if (OpenMenu == 0) items = FileItems;
-            else if (OpenMenu == 1) items = EditItems;
-            else if (OpenMenu == 2) items = SimItems;
-            else if (OpenMenu == 3) items = SettingsItems;
-            else if (OpenMenu == 4) items = CommsItems;
-            else items = HelpItems;
+            MenuItem[] items = ItemsFor(OpenMenu);
 
             float x = MenuX[OpenMenu];
             float y = menuArea.yMax;
-            float w = 110;
-            for (int i = 0; i < items.Length; i++) w = Mathf.Max(w, 46 + items[i].Length * 7);
+            float w = DropW(items);
             float h = items.Length * 18 + 2;
             Rect box = new Rect(x, y, w, h);
             LpSkin.Fill(box, Color.white);
             LpSkin.Sunken(box);
+            Vector3 mp = Event.current.mousePosition;
             for (int i = 0; i < items.Length; i++)
             {
                 Rect r = new Rect(x + 1, y + 1 + i * 18, w - 2, 18);
-                if (items[i].Length == 0) { LpSkin.HLine(r.x + 6, r.y + 9, r.width - 12, new Color32(0xC0, 0xC0, 0xC0, 0xFF)); continue; }
-                if (r.Contains(Event.current.mousePosition)) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
-                GUI.Label(new Rect(r.x + 24, r.y + 2, r.width - 4, 16), items[i], LpUi.Black12);
-                // comms menu marks the selected driver with a pixel check
-                if (OpenMenu == 4 && i == CommsActive)
+                MenuItem it = items[i];
+                if (it.Separator) { LpSkin.HLine(r.x + 6, r.y + 9, r.width - 12, new Color32(0xC0, 0xC0, 0xC0, 0xFF)); continue; }
+                bool hover = r.Contains(mp);
+                if (hover) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
+                GUI.Label(new Rect(r.x + 24, r.y + 2, r.width - 4, 16), it.Text, LpUi.Black12);
+                if (it.Accel != null)
+                    GUI.Label(new Rect(r.xMax - 64, r.y + 2, 60, 16), it.Accel, LpUi.Black10);
+                if (it.Checked)
                 {
                     LpSkin.Fill(new Rect(r.x + 8, r.y + 9, 2, 2), LpSkin.Black);
                     LpSkin.Fill(new Rect(r.x + 10, r.y + 11, 2, 2), LpSkin.Black);
                     LpSkin.Fill(new Rect(r.x + 12, r.y + 7, 2, 2), LpSkin.Black);
                 }
-                if (items[i].Length > 0 && Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                if (it.HasChildren)
+                    LpSkin.Fill(new Rect(r.xMax - 10, r.y + 6, 2, 2), LpSkin.Black);
+                if (Event.current.type == EventType.MouseDown && hover)
                 {
-                    if (OpenMenu == 2) OpenSimLab = i;
-                    else if (OpenMenu == 0)
+                    if (it.HasChildren)
                     {
-                        if (i == 0 || i == 1 || i == 2 || i == 3) FileAction = i;
-                        else if (i == 5) Application.Quit();
+                        SubMenu = OpenMenu;
+                        SubItem = i;
+                        SubPick = -1;
                     }
-                    else if (OpenMenu == 1 && i != 1) EditAction = i;   // item 1 is the separator
-                    else if (OpenMenu == 3) SettingsAction = i;
-                    else if (OpenMenu == 4) CommsAction = i;
-                    else if (OpenMenu == 5) HelpAction = i;
-                    OpenMenu = -1;
+                    else
+                    {
+                        DispatchItem(OpenMenu, i);
+                        OpenMenu = -1;
+                        SubMenu = -1;
+                    }
                     Event.current.Use();
                 }
             }
+
+            // submenu flyout
+            if (SubMenu == OpenMenu && SubItem >= 0 && SubItem < items.Length && items[SubItem].HasChildren)
+            {
+                MenuItem par = items[SubItem];
+                float sw = 110;
+                for (int i = 0; i < par.Children.Length; i++)
+                    sw = Mathf.Max(sw, 24 + par.Children[i].Text.Length * 7);
+                Rect fr = new Rect(box.xMax - 2, box.y + 1 + SubItem * 18, sw, par.Children.Length * 18 + 2);
+                LpSkin.Fill(fr, Color.white);
+                LpSkin.Sunken(fr);
+                for (int i = 0; i < par.Children.Length; i++)
+                {
+                    Rect cr = new Rect(fr.x + 1, fr.y + 1 + i * 18, fr.width - 2, 18);
+                    bool hover = cr.Contains(mp);
+                    if (hover) LpSkin.Fill(cr, new Color(0.2f, 0.35f, 0.7f));
+                    GUI.Label(new Rect(cr.x + 8, cr.y + 2, cr.width - 10, 16), par.Children[i].Text, LpUi.Black12);
+                    if (Event.current.type == EventType.MouseDown && hover)
+                    {
+                        SubPick = i;
+                        OpenMenu = -1;
+                        SubMenu = -1;
+                        SubItem = -1;
+                        Event.current.Use();
+                    }
+                }
+            }
+        }
+
+        // leaf click routing: per-menu action channels (consumed by MainApp)
+        private void DispatchItem(int menu, int i)
+        {
+            if (menu == 2) OpenSimLab = i;
+            else if (menu == 0) FileAction = i;
+            else if (menu == 1) EditAction = i;
+            else if (menu == 3) SettingsAction = i;
+            else if (menu == 4) CommsAction = i;
+            else if (menu == 5) HelpAction = i;
         }
 
         // ---- toolbar row 1 ----

@@ -326,6 +326,20 @@ namespace LadderSim.Unity
                 guard++;
                 StepScan(ScanInterval);
             }
+            // Comms > Mode > Test Single: one scan cycle, then halt.
+            if (_singleScanPending)
+            {
+                _singleScanPending = false;
+                SetMode(PlcMode.Program);
+            }
+        }
+
+        private bool _singleScanPending;
+
+        public void RequestSingleScan()
+        {
+            _singleScanPending = true;
+            SetMode(PlcMode.Run);
         }
 
         private void StepScan(double delta)
