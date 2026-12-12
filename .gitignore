@@ -22,3 +22,5 @@ init.log
 
 /Build/LadderSim_Data/output_log.txt
 /Build/debug_markers.txt
+
+/.reference/

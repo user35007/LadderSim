@@ -36,6 +36,10 @@ namespace LadderSim.Unity
         public int EditAction = -1;       // callback index for Edit menu (0 undo,2 cut,3 copy,4 paste)
         public int ClipAction = -1;       // toolbar clipboard buttons (0 cut,1 copy,2 paste)
         public int PalettePick = -1;      // instruction picked from the palette (Pick* codes)
+        public int SettingsAction = -1;   // callback index for Settings menu (0 options,1 forces)
+        public int CommsAction = -1;      // callback index for Comms menu (0 offline,1 dde,2 df1)
+        public int HelpAction = -1;       // callback index for Help menu (0 contents,1 about)
+        public int CommsActive = 0;       // index of the selected comms driver
         public string[] SimLabNames = SimItems;
 
         // palette pick codes (the unambiguous glyphs)
@@ -118,6 +122,13 @@ namespace LadderSim.Unity
                 if (items[i].Length == 0) { LpSkin.HLine(r.x + 6, r.y + 9, r.width - 12, new Color32(0xC0, 0xC0, 0xC0, 0xFF)); continue; }
                 if (r.Contains(Event.current.mousePosition)) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
                 GUI.Label(new Rect(r.x + 24, r.y + 2, r.width - 4, 16), items[i], LpUi.Black12);
+                // comms menu marks the selected driver with a pixel check
+                if (OpenMenu == 4 && i == CommsActive)
+                {
+                    LpSkin.Fill(new Rect(r.x + 8, r.y + 9, 2, 2), LpSkin.Black);
+                    LpSkin.Fill(new Rect(r.x + 10, r.y + 11, 2, 2), LpSkin.Black);
+                    LpSkin.Fill(new Rect(r.x + 12, r.y + 7, 2, 2), LpSkin.Black);
+                }
                 if (items[i].Length > 0 && Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
                 {
                     if (OpenMenu == 2) OpenSimLab = i;
@@ -127,6 +138,9 @@ namespace LadderSim.Unity
                         else if (i == 5) Application.Quit();
                     }
                     else if (OpenMenu == 1 && i != 1) EditAction = i;   // item 1 is the separator
+                    else if (OpenMenu == 3) SettingsAction = i;
+                    else if (OpenMenu == 4) CommsAction = i;
+                    else if (OpenMenu == 5) HelpAction = i;
                     OpenMenu = -1;
                     Event.current.Use();
                 }

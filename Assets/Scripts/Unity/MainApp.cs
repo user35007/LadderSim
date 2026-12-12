@@ -250,6 +250,25 @@ namespace LadderSim.Unity
                 _pendingInstr = _chrome.PalettePick;
                 _chrome.PalettePick = -1;
             }
+            if (_chrome.SettingsAction >= 0)
+            {
+                int sa = _chrome.SettingsAction;
+                _chrome.SettingsAction = -1;
+                if (sa == 0) _dialogMode = 5;
+                else if (sa == 1) _dialogMode = 6;
+            }
+            if (_chrome.CommsAction >= 0)
+            {
+                _chrome.CommsActive = _chrome.CommsAction;
+                _chrome.CommsAction = -1;
+            }
+            if (_chrome.HelpAction >= 0)
+            {
+                int ha = _chrome.HelpAction;
+                _chrome.HelpAction = -1;
+                if (ha == 0) _dialogMode = 7;
+                else if (ha == 1) _dialogMode = 8;
+            }
 
             // keep the selection inside the current program
             LadderFile mf = MainFile();
@@ -389,6 +408,43 @@ namespace LadderSim.Unity
                 DrawEditInstructionDialog();
                 return;
             }
+            if (_dialogMode == 5)
+            {
+                DrawOptionsDialog();
+                return;
+            }
+            if (_dialogMode == 6)
+            {
+                DrawForcesDialog();
+                return;
+            }
+            if (_dialogMode == 7)
+            {
+                DrawInfoDialog("Contents", new string[]
+                {
+                    "Simulations menu:",
+                    "  I/O Simulator, Door Simulator, Silo Simulator,",
+                    "  Traffic, Batch, BCD I/O, Dual Compressor,",
+                    "  Bottle Line, Elevator (4flr).",
+                    "",
+                    "Ladder editor: click selects a rung, double-click edits",
+                    "a symbol; Del deletes; Ctrl+Z undoes; the palette places",
+                    "XIC/XIO/coil/OSR on the next canvas click.",
+                    "The File menu opens and saves RSLogix 500 ASCII .rsl files.",
+                });
+                return;
+            }
+            if (_dialogMode == 8)
+            {
+                DrawInfoDialog("About...", new string[]
+                {
+                    "LogixPro-500 PLC simulator replica",
+                    "Unity 4.5.4f1 Windows standalone, v1.0.1",
+                    "Original interface replicated pixel-for-pixel for study.",
+                    "Not affiliated with the original publisher.",
+                });
+                return;
+            }
             Rect box;
             string caption;
             if (_dialogMode == 1) { box = new Rect(Screen.width * 0.5f - 180, Screen.height * 0.5f - 100, 360, 200); caption = "Welcome to ProSim II"; }
@@ -524,6 +580,74 @@ namespace LadderSim.Unity
                     _dialogMode = 0;
                 });
             DrawDialogButton(new Rect(box.x + box.width - 90f, box.y + box.height - 36f, 76f, 24f), "Cancel",
+                delegate { _dialogMode = 0; });
+        }
+
+        private void DrawOptionsDialog()
+        {
+            Rect box = new Rect(Screen.width * 0.5f - 170f, Screen.height * 0.5f - 95f, 340f, 190f);
+            LpSkin.Fill(box, LpSkin.FaceGray);
+            LpSkin.Raised(box);
+            LpSkin.Fill(new Rect(box.x + 2, box.y + 2, box.width - 4, 16), new Color32(0x00, 0x00, 0x7B, 0xFF));
+            GUI.Label(new Rect(box.x + 6, box.y + 3, box.width - 40, 14), "Options", LpUi.Art8White);
+
+            GUI.Label(new Rect(box.x + 16, box.y + 26, box.width - 32, 14), "Scan rate (scanner update period):", LpUi.Black10);
+
+            double[] rates = new double[] { 0.05, 0.02, 0.01 };
+            string[] labels = new string[] { "20 Hz", "50 Hz", "100 Hz" };
+            for (int i = 0; i < rates.Length; i++)
+            {
+                Rect r = new Rect(box.x + 16, box.y + 46 + i * 22, box.width - 32, 20);
+                bool active = System.Math.Abs(_ctrl.ScanInterval - rates[i]) < 1e-9;
+                // pixel radio: ring, filled center when selected
+                float cx = r.x + 8, cy = r.y + 10;
+                LpSkin.Fill(new Rect(cx, cy - 4, 1, 1), LpSkin.Black);
+                LpSkin.Fill(new Rect(cx, cy + 3, 1, 1), LpSkin.Black);
+                LpSkin.Fill(new Rect(cx - 4, cy, 1, 1), LpSkin.Black);
+                LpSkin.Fill(new Rect(cx + 3, cy, 1, 1), LpSkin.Black);
+                if (active) LpSkin.Fill(new Rect(cx - 1, cy - 1, 3, 3), LpSkin.Black);
+                GUI.Label(new Rect(r.x + 18, r.y + 3, r.width - 18, 14), labels[i], LpUi.Black10);
+                if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                {
+                    _ctrl.ScanInterval = rates[i];
+                    Event.current.Use();
+                }
+            }
+
+            DrawDialogButton(new Rect(box.x + box.width - 170f, box.y + box.height - 36f, 76f, 24f), "OK",
+                delegate { _dialogMode = 0; });
+            DrawDialogButton(new Rect(box.x + box.width - 90f, box.y + box.height - 36f, 76f, 24f), "Cancel",
+                delegate { _dialogMode = 0; });
+        }
+
+        private void DrawForcesDialog()
+        {
+            Rect box = new Rect(Screen.width * 0.5f - 190f, Screen.height * 0.5f - 75f, 380f, 150f);
+            LpSkin.Fill(box, LpSkin.FaceGray);
+            LpSkin.Raised(box);
+            LpSkin.Fill(new Rect(box.x + 2, box.y + 2, box.width - 4, 16), new Color32(0x00, 0x00, 0x7B, 0xFF));
+            GUI.Label(new Rect(box.x + 6, box.y + 3, box.width - 40, 14), "Forces", LpUi.Art8White);
+
+            GUI.Label(new Rect(box.x + 16, box.y + 30, box.width - 32, 60),
+                "No forces are defined.\nThe replica does not implement the force table;\ndrive inputs from the I/O lab switches instead.",
+                LpUi.Black10);
+            DrawDialogButton(new Rect(box.x + box.width - 90f, box.y + box.height - 36f, 76f, 24f), "OK",
+                delegate { _dialogMode = 0; });
+        }
+
+        private void DrawInfoDialog(string title, string[] lines)
+        {
+            float h = 26f + lines.Length * 14f + 44f;
+            Rect box = new Rect(Screen.width * 0.5f - 220f, Screen.height * 0.5f - h * 0.5f, 440f, h);
+            LpSkin.Fill(box, LpSkin.FaceGray);
+            LpSkin.Raised(box);
+            LpSkin.Fill(new Rect(box.x + 2, box.y + 2, box.width - 4, 16), new Color32(0x00, 0x00, 0x7B, 0xFF));
+            GUI.Label(new Rect(box.x + 6, box.y + 3, box.width - 40, 14), title, LpUi.Art8White);
+
+            for (int i = 0; i < lines.Length; i++)
+                GUI.Label(new Rect(box.x + 16, box.y + 26 + i * 14, box.width - 32, 14), lines[i], LpUi.Black10);
+
+            DrawDialogButton(new Rect(box.x + box.width - 90f, box.y + box.height - 36f, 76f, 24f), "OK",
                 delegate { _dialogMode = 0; });
         }
 

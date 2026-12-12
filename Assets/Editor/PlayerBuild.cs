@@ -115,18 +115,28 @@ public class PlayerBuild
         File.WriteAllText(manifest, ManifestXml);
 
         string exe = Path.GetFullPath(exePath);
-        System.Diagnostics.Process p = new System.Diagnostics.Process();
-        p.StartInfo.FileName = mt;
-        p.StartInfo.Arguments = "-nologo -manifest \"" + manifest + "\" -outputresource:\"" + exe + ";1\"";
-        p.StartInfo.UseShellExecute = false;
-        p.StartInfo.RedirectStandardOutput = true;
-        p.StartInfo.RedirectStandardError = true;
-        p.Start();
-        string so = p.StandardOutput.ReadToEnd();
-        string se = p.StandardError.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0)
-            Debug.LogWarning("PlayerBuild: mt.exe exit " + p.ExitCode + " : " + so + se);
+        // mt races transient file locks (AV scanning the freshly written
+        // player); retry a couple of times before giving up.
+        int exit = -1;
+        string so = "", se = "";
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            System.Diagnostics.Process p = new System.Diagnostics.Process();
+            p.StartInfo.FileName = mt;
+            p.StartInfo.Arguments = "-nologo -manifest \"" + manifest + "\" -outputresource:\"" + exe + ";1\"";
+            p.StartInfo.UseShellExecute = false;
+            p.StartInfo.RedirectStandardOutput = true;
+            p.StartInfo.RedirectStandardError = true;
+            p.Start();
+            so = p.StandardOutput.ReadToEnd();
+            se = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            exit = p.ExitCode;
+            if (exit == 0) break;
+            System.Threading.Thread.Sleep(2500);
+        }
+        if (exit != 0)
+            Debug.LogWarning("PlayerBuild: mt.exe exit " + exit + " : " + so + se);
         else
             Debug.Log("PlayerBuild: manifest patched with <dpiAware>true</dpiAware>");
     }
