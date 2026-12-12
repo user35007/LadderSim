@@ -26,3 +26,5 @@ init.log
 /.reference/
 
 /Build/*.rsl
+
+/Build/runtime_state.txt

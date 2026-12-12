@@ -1,7 +1,0 @@
-time=1.98
-args=C:\Users\Owner\LadderSim\Build\LadderSim.exe -telemetry
-diag=door files=1 rungs=1
-scan=100
-doorpos=0.000
-motor=0 valve=0 run=0 fillLight=0 full=0
-prox=0 level=1
