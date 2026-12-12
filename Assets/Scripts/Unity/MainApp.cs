@@ -16,6 +16,20 @@ namespace LadderSim.Unity
         private LadderCanvas _ladder = new LadderCanvas();
         private SiloCanvas _siloView = new SiloCanvas();
         private DoorCanvas _doorView = new DoorCanvas();
+        private IoCanvas _ioView = new IoCanvas();
+        private BcdCanvas _bcdView = new BcdCanvas();
+        private TrafficCanvas _trafficView = new TrafficCanvas();
+        private BatchCanvas _batchView = new BatchCanvas();
+        private CompressorCanvas _compressorView = new CompressorCanvas();
+        private BottleCanvas _bottleView = new BottleCanvas();
+        private ElevatorCanvas _elevatorView = new ElevatorCanvas();
+
+        // modal dialogs: 0 none, 1 welcome, 2 open, 3 save-as
+        private int _dialogMode;
+        private int _dialogSel = -1;
+        private string[] _dialogFiles = new string[0];
+        private string _dialogText = "";
+        private Vector2 _dialogScroll;
 
         // ---- debug telemetry / self-capture ----
         private bool _telemetryEnabled = false;
@@ -181,13 +195,26 @@ namespace LadderSim.Unity
             if (_ctrl == null || _ctrl.Memory == null) return;
             LpUi.Ensure();
 
-            // Simulations menu lab switching.
+            // Simulations menu lab switching / resets.
             if (_chrome.OpenSimLab >= 0)
             {
                 int lab = _chrome.OpenSimLab;
                 _chrome.OpenSimLab = -1;
-                if (lab == 0) _ctrl.LoadSiloProgram();
-                else if (lab == 1) _ctrl.LoadDoorLabDemo();
+                if (lab == 0) _dialogMode = 1;
+                else if (lab == 11) _ctrl.ResetSimulation();
+                else if (lab == 12) _ctrl.ResetTimersAndCounters();
+                else if (lab == 13) _ctrl.ClearAllDataFiles();
+                else _ctrl.LoadLab(lab);
+            }
+
+            // File menu actions.
+            if (_chrome.FileAction >= 0)
+            {
+                int fa = _chrome.FileAction;
+                _chrome.FileAction = -1;
+                if (fa == 1) OpenDialog();
+                else if (fa == 2 || fa == 3) OpenSaveDialog();
+                else if (fa == 0) _ctrl.LoadProgramText(RslCodecWrite(new LadderProgram()), "LAD 2");
             }
 
             ChromeStamps.Ensure();
@@ -247,6 +274,161 @@ namespace LadderSim.Unity
 
             // dropdowns paint last (topmost)
             _chrome.DrawOpenDropdown(menuRect);
+
+            DrawDialogs();
+        }
+
+        // ---- modals: welcome / open / save-as ----
+
+        private string WorkDir()
+        {
+            return System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, ".."));
+        }
+
+        private void OpenDialog()
+        {
+            _dialogMode = 2;
+            _dialogSel = -1;
+            _dialogScroll = Vector2.zero;
+            _dialogFiles = new string[0];
+            try
+            {
+                var list = new List<string>();
+                string[] all = System.IO.Directory.GetFiles(WorkDir(), "*.rsl");
+                System.Array.Sort(all);
+                foreach (string f in all) list.Add(System.IO.Path.GetFileName(f));
+                _dialogFiles = list.ToArray();
+            }
+            catch
+            {
+                _dialogFiles = new string[0];
+            }
+        }
+
+        private void OpenSaveDialog()
+        {
+            _dialogMode = 3;
+            _dialogSel = -1;
+            _dialogScroll = Vector2.zero;
+            _dialogText = _ctrl.ProgramName != null ? _ctrl.ProgramName.TrimEnd(':', ' ') + ".RSL" : "LAD2.RSL";
+            OpenDialogList();
+        }
+
+        private void OpenDialogList()
+        {
+            _dialogFiles = new string[0];
+            try
+            {
+                string[] all = System.IO.Directory.GetFiles(WorkDir(), "*.rsl");
+                System.Array.Sort(all);
+                var list = new List<string>();
+                foreach (string f in all) list.Add(System.IO.Path.GetFileName(f));
+                _dialogFiles = list.ToArray();
+            }
+            catch
+            {
+                _dialogFiles = new string[0];
+            }
+        }
+
+        private static string RslCodecWrite(LadderProgram p)
+        {
+            return RslCodec.Write(p);
+        }
+
+        private void DrawDialogs()
+        {
+            if (_dialogMode == 0) return;
+            Rect box;
+            string caption;
+            if (_dialogMode == 1) { box = new Rect(Screen.width * 0.5f - 180, Screen.height * 0.5f - 100, 360, 200); caption = "Welcome to ProSim II"; }
+            else { box = new Rect(Screen.width * 0.5f - 200, Screen.height * 0.5f - 130, 400, 260); caption = _dialogMode == 2 ? "Open" : "Save As"; }
+
+            LpSkin.Fill(box, LpSkin.FaceGray);
+            LpSkin.Raised(box);
+            LpSkin.Fill(new Rect(box.x + 2, box.y + 2, box.width - 4, 16), new Color32(0x00, 0x00, 0x7B, 0xFF));
+            GUI.Label(new Rect(box.x + 6, box.y + 3, box.width - 40, 14), caption, LpUi.Art8White);
+
+            if (_dialogMode == 1)
+            {
+                GUI.Label(new Rect(box.x + 16, box.y + 28, box.width - 32, 16), "LogixPro-500 PLC simulator replica.", LpUi.Black12);
+                GUI.Label(new Rect(box.x + 16, box.y + 48, box.width - 32, 60),
+                    "All process simulations run from the Simulations menu.\nThe ladder editor is on the right child window.\n.rsl files open and save from the File menu.",
+                    LpUi.Black10);
+                DrawDialogButton(new Rect(box.x + box.width * 0.5f - 40, box.y + box.height - 36, 80, 24), "OK", delegate { _dialogMode = 0; });
+                return;
+            }
+
+            // file list
+            Rect listRect = new Rect(box.x + 12, box.y + 24, box.width - 24, 150);
+            LpSkin.Fill(listRect, Color.white);
+            LpSkin.Sunken(listRect);
+            GUI.BeginGroup(listRect);
+            _dialogScroll = GUI.BeginScrollView(new Rect(0, 0, listRect.width, listRect.height), _dialogScroll,
+                new Rect(0, 0, listRect.width - 20, _dialogFiles.Length * 18 + 4));
+            for (int i = 0; i < _dialogFiles.Length; i++)
+            {
+                Rect r = new Rect(2, i * 18, listRect.width - 24, 18);
+                if (_dialogSel == i) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
+                GUI.Label(new Rect(r.x + 4, r.y + 2, r.width - 8, 16), _dialogFiles[i], _dialogSel == i ? LpUi.Art8White : LpUi.Art8);
+                if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                {
+                    _dialogSel = i;
+                    _dialogText = System.IO.Path.GetFileNameWithoutExtension(_dialogFiles[i]);
+                    Event.current.Use();
+                }
+            }
+            GUI.EndScrollView();
+            GUI.EndGroup();
+
+            if (_dialogMode == 3)
+            {
+                Rect tr = new Rect(box.x + 12, box.y + 180, box.width - 24, 20);
+                LpSkin.Fill(tr, Color.white);
+                LpSkin.Sunken(tr);
+                _dialogText = GUI.TextField(new Rect(tr.x + 2, tr.y + 2, tr.width - 4, tr.height - 4), _dialogText);
+                GUI.Label(new Rect(box.x + 12, box.y + 202, box.width - 24, 14), "File name:", LpUi.Black10);
+            }
+
+            DrawDialogButton(new Rect(box.x + box.width - 170, box.y + box.height - 36, 76, 24), _dialogMode == 2 ? "Open" : "Save",
+                delegate
+                {
+                    if (_dialogMode == 2 && _dialogSel >= 0)
+                    {
+                        try
+                        {
+                            string text = System.IO.File.ReadAllText(System.IO.Path.Combine(WorkDir(), _dialogFiles[_dialogSel]));
+                            _ctrl.LoadProgramText(text, _dialogFiles[_dialogSel]);
+                        }
+                        catch { }
+                    }
+                    else if (_dialogMode == 3)
+                    {
+                        try
+                        {
+                            string name = _dialogText.EndsWith(".rsl", StringComparison.OrdinalIgnoreCase) ? _dialogText : _dialogText + ".RSL";
+                            System.IO.File.WriteAllText(System.IO.Path.Combine(WorkDir(), name), RslCodecWrite(_ctrl.Program));
+                        }
+                        catch { }
+                    }
+                    _dialogMode = 0;
+                });
+            DrawDialogButton(new Rect(box.x + box.width - 90, box.y + box.height - 36, 76, 24), "Cancel",
+                delegate { _dialogMode = 0; });
+        }
+
+        private void DrawDialogButton(Rect r, string label, System.Action onClick)
+        {
+            bool hover = r.Contains(Event.current.mousePosition);
+            LpSkin.Fill(r, LpSkin.FaceGray);
+            LpSkin.Raised(r);
+            if (hover) LpSkin.Fill(r, new Color(0.85f, 0.85f, 0.85f));
+            GUI.Label(r, label, LpUi.Black10);
+            if (Event.current.type == EventType.MouseDown && hover)
+            {
+                onClick();
+                Event.current.Use();
+            }
         }
 
         // The original always shows the main file tab plus SBR 3..9.
@@ -272,8 +454,20 @@ namespace LadderSim.Unity
             Rect view = new Rect(11f, 143f, 675f, 612f);
 
             _siloView.Time = Time.time;
-            if (_ctrl.Door != null) _doorView.Draw(view, _ctrl.Door, _ctrl.Memory);
-            else _siloView.Draw(view, _ctrl.Silo, _ctrl.Memory);
+            switch (_ctrl.Lab)
+            {
+                case 1: _ioView.Draw(view, _ctrl); break;
+                case 4: _trafficView.Draw(view, _ctrl); break;
+                case 5: _batchView.Draw(view, _ctrl); break;
+                case 6: _bcdView.Draw(view, _ctrl); break;
+                case 7: _compressorView.Draw(view, _ctrl); break;
+                case 8: _bottleView.Draw(view, _ctrl); break;
+                case 9: _elevatorView.Draw(view, _ctrl); break;
+                default:
+                    if (_ctrl.Door != null) _doorView.Draw(view, _ctrl.Door, _ctrl.Memory);
+                    else _siloView.Draw(view, _ctrl.Silo, _ctrl.Memory);
+                    break;
+            }
 
             BandTables.DrawRuns(BandTables.LBand, 754f);
             // child bottom edge: light-light taper under the scroll band

@@ -1,5 +1,6 @@
-﻿// PlcController: MonoBehaviour that owns the PLC memory + scanner + active simulation,
-// drives the scan cycle at a fixed rate, and exposes state for the IMGUI layer.
+﻿// PlcController: MonoBehaviour that owns the PLC memory + scanner + the active
+// simulation, drives the scan cycle at a fixed rate, and exposes state for the
+// IMGUI layer. Lab registry mirrors the original Simulations menu.
 // Unity 4.5-compatible C# (no interpolation, no ?., no expression bodies).
 using System;
 using System.Collections.Generic;
@@ -16,9 +17,14 @@ namespace LadderSim.Unity
         public LadderProgram Program;
         public SiloSim Silo;
         public DoorSim Door;
+        public TrafficSim Traffic;
+        public ElevatorSim Elevator;
+        public BottleSim Bottle;
+        public CompressorSim Compressor;
+        public BatchSim Batch;
 
-        // 0 = silo lab, 1 = door lab (the original's startup lab).
-        public int Lab = 1;
+        // Simulations-menu index of the active lab (0 = welcome, 2 = door, ...).
+        public int Lab = 2;
 
         public PlcMode Mode = PlcMode.Run;
         public double ScanInterval = 0.02;   // 50 Hz scan
@@ -27,12 +33,13 @@ namespace LadderSim.Unity
         private double _accumulator;
         private bool _startPulse;
         private bool _stopPulse;
+        private bool _dOpenPulse, _dClosePulse, _dStopPulse;
+
+        // Momentary panel buttons queued by the canvases (address -> pressed).
+        private readonly Dictionary<string, bool> _pulses = new Dictionary<string, bool>();
 
         // Cached addresses for the silo I/O (parsed once).
         private SlcAddress _aStart, _aStop, _aMotor, _aValve, _aRun, _aFill, _aFull, _aProx, _aLevel;
-        // Cached addresses for the door lab operator buttons.
-        private SlcAddress _dOpen, _dClose, _dStop;
-        private bool _dOpenPulse, _dClosePulse, _dStopPulse;
 
         public int ScanCount { get { return Scanner != null ? Scanner.ScanCount : 0; } }
 
@@ -40,13 +47,7 @@ namespace LadderSim.Unity
         {
             // Keep scanning and simulating even when the window is not focused.
             Application.runInBackground = true;
-            // Windowed at the original app's captured client size so the layout
-            // metrics line up 1:1 with the reference capture.
-            // client height matches the original window's client (832 minus the
-            // 31px window title bar) so replica captures line up 1:1 with the
-            // original's client frame
             Screen.SetResolution(1552, 801, false);
-            // Vsync off: an occluded window would otherwise block Present and stall the frame loop.
             QualitySettings.vSyncCount = 0;
 
             _aStart = SlcAddress.Parse("I:1/0");
@@ -58,9 +59,6 @@ namespace LadderSim.Unity
             _aFull = SlcAddress.Parse("O:2/4");
             _aProx = SlcAddress.Parse("I:1/3");
             _aLevel = SlcAddress.Parse("I:1/4");
-            _dOpen = SlcAddress.Parse("I:1/0");
-            _dClose = SlcAddress.Parse("I:1/1");
-            _dStop = SlcAddress.Parse("I:1/2");
 
             // The original app starts on the door lab with an empty LAD 2.
             LoadDoorLab();
@@ -68,44 +66,111 @@ namespace LadderSim.Unity
 
         public string LoadDiag = "not-run";
 
-        public void LoadSiloProgram()
+        // ---- lab loading ----
+
+        private void Install(LadderProgram program)
         {
             Memory = new PlcMemory();
-            TextAsset ta = Resources.Load("silo") as TextAsset;
-            LoadDiag = ta == null ? "ta-null" : "ta-len=" + ta.text.Length;
-            Program = ta != null ? RslCodec.Parse(ta.text) : new LadderProgram();
-            if (Program == null) Program = new LadderProgram();
-            if (Program.MainFile != null)
-                LoadDiag += " files=" + Program.Files.Count + " rungs=" + Program.MainFile.Rungs.Count;
-            else
-                LoadDiag += " files=" + Program.Files.Count + " main=null";
+            Program = program != null ? program : Programs.NewEmpty();
             Scanner = new PlcScanner(Memory, Program);
             Scanner.Mode = Mode;
-            Silo = new SiloSim();
-            Door = null;
-            Lab = 0;
             Scanner.ResetTransients();
+            Silo = null; Door = null; Traffic = null; Elevator = null;
+            Bottle = null; Compressor = null; Batch = null;
+            _pulses.Clear();
+            _startPulse = false; _stopPulse = false;
+            ProgramName = Program.MainFile != null ? Program.MainFile.Name : "LAD 2";
+        }
 
-            // Initial input states: Stop (NC) not pressed, Start not pressed.
+        // Simulations-menu index -> lab. Returns false for entries that are not
+        // labs (welcome / resets).
+        public bool LoadLab(int menuIndex)
+        {
+            switch (menuIndex)
+            {
+                case 1:
+                    Install(Programs.NewIoDemo());
+                    Lab = 1;
+                    LoadDiag = "io rungs=" + RungCount();
+                    return true;
+                case 2:
+                    LoadDoorLabDemo();
+                    return true;
+                case 3:
+                    LoadSiloProgram();
+                    return true;
+                case 4:
+                    Install(Programs.NewTrafficDemo());
+                    Traffic = new TrafficSim();
+                    Lab = 4;
+                    LoadDiag = "traffic rungs=" + RungCount();
+                    return true;
+                case 5:
+                    Install(Programs.NewBatchDemo());
+                    Batch = new BatchSim();
+                    Memory.SetBit(SlcAddress.Parse("I:1/1"), true);   // NC stop held
+                    Lab = 5;
+                    LoadDiag = "batch rungs=" + RungCount();
+                    return true;
+                case 6:
+                    Install(Programs.NewBcdDemo());
+                    Lab = 6;
+                    LoadDiag = "bcd rungs=" + RungCount();
+                    return true;
+                case 7:
+                    Install(Programs.NewCompressorDemo());
+                    Compressor = new CompressorSim();
+                    Memory.SetBit(SlcAddress.Parse("I:1/1"), true);   // NC stop held
+                    Lab = 7;
+                    LoadDiag = "compressor rungs=" + RungCount();
+                    return true;
+                case 8:
+                    Install(Programs.NewBottleDemo());
+                    Bottle = new BottleSim();
+                    Memory.SetBit(SlcAddress.Parse("I:1/1"), true);   // NC stop held
+                    Lab = 8;
+                    LoadDiag = "bottle rungs=" + RungCount();
+                    return true;
+                case 9:
+                    Install(Programs.NewElevatorDemo());
+                    Elevator = new ElevatorSim();
+                    Lab = 9;
+                    LoadDiag = "elevator files=" + Program.Files.Count;
+                    return true;
+            }
+            return false;
+        }
+
+        private int RungCount()
+        {
+            return Program != null && Program.MainFile != null ? Program.MainFile.Rungs.Count : 0;
+        }
+
+        public void LoadSiloProgram()
+        {
+            Install(null);
+            TextAsset ta = Resources.Load("silo") as TextAsset;
+            if (ta != null) Program = RslCodec.Parse(ta.text);
+            if (Program == null) Program = new LadderProgram();
+            Scanner = new PlcScanner(Memory, Program);
+            Scanner.Mode = Mode;
+            Scanner.ResetTransients();
+            Silo = new SiloSim();
+            Lab = 3;
             Memory.SetBit(_aStop, true);
             Memory.SetBit(_aStart, false);
             Silo.SyncInputs(Memory);
             ProgramName = Program.MainFile != null ? Program.MainFile.Name : "LAD 2";
+            LoadDiag = "silo files=" + Program.Files.Count + " rungs=" + RungCount();
         }
 
         // The door lab ships without a program: one empty rung (END), like the original.
         public void LoadDoorLab()
         {
-            Memory = new PlcMemory();
-            Program = NewEmptyProgram();
-            Scanner = new PlcScanner(Memory, Program);
-            Scanner.Mode = Mode;
-            Scanner.ResetTransients();
-            Silo = null;
+            Install(Programs.NewEmpty());
             Door = new DoorSim();
-            Lab = 1;
-            LoadDiag = "door files=" + Program.Files.Count + " rungs=" + Program.MainFile.Rungs.Count;
-            ProgramName = "LAD 2";
+            Lab = 2;
+            LoadDiag = "door files=" + Program.Files.Count + " rungs=" + RungCount();
         }
 
         public static LadderProgram NewEmptyProgram()
@@ -118,12 +183,10 @@ namespace LadderSim.Unity
         // matching the original's startup state.
         public void LoadDoorLabDemo()
         {
-            LoadDoorLab();
-            Program = Programs.NewDoorDemo();
-            Scanner = new PlcScanner(Memory, Program);
-            Scanner.Mode = Mode;
-            Scanner.ResetTransients();
-            LoadDiag = "door-demo rungs=" + Program.MainFile.Rungs.Count;
+            Install(Programs.NewDoorDemo());
+            Door = new DoorSim();
+            Lab = 2;
+            LoadDiag = "door-demo rungs=" + RungCount();
         }
 
         public static LadderProgram NewDoorDemoProgram()
@@ -133,34 +196,85 @@ namespace LadderSim.Unity
 
         public void LoadProgramText(string rslText, string displayName)
         {
-            Memory = new PlcMemory();
-            Program = RslCodec.Parse(rslText);
-            Scanner = new PlcScanner(Memory, Program);
-            Scanner.Mode = Mode;
-            Scanner.ResetTransients();
-            Silo = new SiloSim();
+            Install(RslCodec.Parse(rslText));
             ProgramName = displayName;
+        }
+
+        // ---- Simulations-menu resets ----
+
+        public void ResetSimulation()
+        {
+            if (Silo != null) Silo = new SiloSim();
+            if (Door != null) Door = new DoorSim();
+            if (Traffic != null) Traffic = new TrafficSim();
+            if (Elevator != null) Elevator = new ElevatorSim();
+            if (Bottle != null) Bottle = new BottleSim();
+            if (Compressor != null) Compressor = new CompressorSim();
+            if (Batch != null) Batch = new BatchSim();
+            if (Scanner != null) Scanner.ResetTransients();
+            _pulses.Clear();
+        }
+
+        public void ResetTimersAndCounters()
+        {
+            if (Memory == null) return;
+            for (int i = 0; i <= 255; i++)
+            {
+                TimerElement t = Memory.GetTimer(4, i);
+                t.Accumulated = 0; t.En = false; t.Tt = false; t.Dn = false; t.AccFrac = 0;
+                CounterElement c = Memory.GetCounter(5, i);
+                c.Accumulated = 0; c.Cu = false; c.Cd = false; c.Dn = false; c.Ov = false;
+            }
+            if (Scanner != null) Scanner.ResetTransients();
+        }
+
+        public void ClearAllDataFiles()
+        {
+            if (Memory == null) return;
+            for (int i = 0; i <= 15; i++)
+            {
+                Memory.SetWord(SlcAddress.Parse("B3:" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)), 0);
+                Memory.SetWord(SlcAddress.Parse("N7:" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)), 0);
+                Memory.SetWord(SlcAddress.Parse("N9:" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)), 0);
+                Memory.SetWord(SlcAddress.Parse("N10:" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)), 0);
+            }
+        }
+
+        // ---- momentary operator inputs ----
+
+        public void PressInput(string address)
+        {
+            _pulses[address] = true;
+        }
+
+        // N.C. pushbutton: the resting bit is true; a press drives it false.
+        public void PressNCInput(string address)
+        {
+            _pulses[address] = false;
         }
 
         private bool _autoStartChecked;
 
         void Update()
         {
-            // "-autostart" on the command line kicks the active lab once, shortly after
-            // boot. "-doordemo" first swaps the empty door program for the demo ladder.
-            // Used for headless verification and demos.
             if (!_autoStartChecked && Time.time > 0.5f)
             {
                 _autoStartChecked = true;
                 string[] args = System.Environment.GetCommandLineArgs();
-                foreach (string a in args)
+                for (int i = 0; i < args.Length; i++)
                 {
-                    if (a == "-silolab") LoadSiloProgram();
-                    if (a == "-doordemo" && Door != null && Program != null && Program.MainFile != null && Program.MainFile.Rungs.Count == 1)
+                    if (args[i] == "-silolab") LoadSiloProgram();
+                    if (args[i] == "-doordemo" && Door != null && Program != null && Program.MainFile != null && Program.MainFile.Rungs.Count == 1)
                     {
                         LoadDoorLabDemo();
                     }
-                    if (a == "-autostart")
+                    // -lab N: load a Simulations-menu lab directly (verification hook).
+                    if (args[i] == "-lab" && i + 1 < args.Length)
+                    {
+                        int lab;
+                        if (int.TryParse(args[i + 1], out lab)) LoadLab(lab);
+                    }
+                    if (args[i] == "-autostart")
                     {
                         if (Door != null) PressDoorOpen();
                         else PressStart();
@@ -182,7 +296,7 @@ namespace LadderSim.Unity
 
         private void StepScan(double delta)
         {
-            // Momentary operator inputs (silo lab only).
+            // Momentary operator inputs (silo lab).
             if (Silo != null)
             {
                 Memory.SetBit(_aStart, _startPulse);
@@ -194,17 +308,34 @@ namespace LadderSim.Unity
             if (Door != null)
             {
                 // Door operator buttons: Open/Close momentary, Stop NC (held high).
-                Memory.SetBit(_dOpen, _dOpenPulse);
-                Memory.SetBit(_dClose, _dClosePulse);
-                Memory.SetBit(_dStop, !_dStopPulse);
+                Memory.SetBit(SlcAddress.Parse("I:1/2"), !_dStopPulse);
+                Memory.SetBit(SlcAddress.Parse("I:1/0"), _dOpenPulse);
+                Memory.SetBit(SlcAddress.Parse("I:1/1"), _dClosePulse);
                 _dOpenPulse = false;
                 _dClosePulse = false;
                 _dStopPulse = false;
             }
 
+            // Panel buttons queued by any canvas: one-scan pulses.
+            if (_pulses.Count > 0)
+            {
+                string[] keys = new string[_pulses.Count];
+                _pulses.Keys.CopyTo(keys, 0);
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    Memory.SetBit(SlcAddress.Parse(keys[i]), true);
+                }
+                _pulses.Clear();
+            }
+
             Scanner.Scan(delta);
             if (Silo != null) Silo.Tick(Memory, delta);
-            else if (Door != null) Door.Tick(Memory, delta);
+            if (Door != null) Door.Tick(Memory, delta);
+            if (Traffic != null) Traffic.Tick(Memory, delta);
+            if (Elevator != null) Elevator.Tick(Memory, delta);
+            if (Bottle != null) Bottle.Tick(Memory, delta);
+            if (Compressor != null) Compressor.Tick(Memory, delta);
+            if (Batch != null) Batch.Tick(Memory, delta);
         }
 
         public void PressStart() { _startPulse = true; }
@@ -221,6 +352,7 @@ namespace LadderSim.Unity
 
         // ---- State accessors for the UI ----
         public bool GetBit(string address) { return Memory.GetBit(SlcAddress.Parse(address)); }
+        public ushort GetWord(string address) { return Memory.GetWord(SlcAddress.Parse(address)); }
         public bool MotorOn { get { return Memory.GetBit(_aMotor); } }
         public bool ValveOn { get { return Memory.GetBit(_aValve); } }
         public bool RunLight { get { return Memory.GetBit(_aRun); } }

@@ -19,3 +19,6 @@ build.log
 init.log
 /Build/player-dpi.manifest
 /Build/LadderSim_Data/capture*.png
+
+/Build/LadderSim_Data/output_log.txt
+/Build/debug_markers.txt

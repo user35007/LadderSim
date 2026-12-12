@@ -14,10 +14,25 @@ namespace LadderSim.Unity
         public static GUIStyle Art8Right;
         public static GUIStyle Art8White;
         public static GUIStyle Art8Center;
+        public static GUIStyle Art8WhiteShadow;
         public static GUIStyle Art7;
         public static GUIStyle Art7White;
 
         private static bool _ready;
+        private static GUIStyle _art8WhiteCenter;
+
+        // White, centered variant of the 8px art face (canvas captions/strips).
+        public static GUIStyle Art8WhiteCenter()
+        {
+            if (_art8WhiteCenter == null)
+            {
+                GUIStyle basis = Art8 != null ? Art8 : GUI.skin.label;
+                _art8WhiteCenter = new GUIStyle(basis);
+                _art8WhiteCenter.normal.textColor = Color.white;
+                _art8WhiteCenter.alignment = TextAnchor.MiddleCenter;
+            }
+            return _art8WhiteCenter;
+        }
 
         public static void Ensure()
         {
@@ -69,6 +84,10 @@ namespace LadderSim.Unity
 
             Art7White = new GUIStyle(Art7);
             Art7White.normal.textColor = Color.white;
+
+            // offset shadow copy of the white art font (canvas label outlines)
+            Art8WhiteShadow = new GUIStyle(Art8White);
+            Art8WhiteShadow.padding = new RectOffset(0, 0, 0, 0);
         }
     }
 }

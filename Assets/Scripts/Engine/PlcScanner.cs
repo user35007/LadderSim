@@ -18,6 +18,7 @@ namespace LadderSim.Engine
         public double LastScanSeconds;
 
         private bool _scanDone;
+        private bool _firstScanPending = true;
         private int _callDepth;
         private const int MaxCallDepth = 8;
         private bool _mcrActive = true;
@@ -37,9 +38,13 @@ namespace LadderSim.Engine
             _mcrActive = true;
             _callDepth = 0;
 
+            // S:1/15 First Scan: true for the first scan cycle only.
+            if (Memory != null) Memory.SetBit(SlcAddress.Parse("S:1/15"), _firstScanPending);
+
             LadderFile main = Program != null ? Program.MainFile : null;
             if (main != null) ExecuteFile(main, deltaSeconds);
 
+            _firstScanPending = false;
             ScanCount++;
             LastScanSeconds = deltaSeconds;
         }
@@ -140,6 +145,7 @@ namespace LadderSim.Engine
 
                 case "CMP": ExecuteCompare(instr, ref rlo); break;
                 case "LIM": ExecuteLimit(instr, ref rlo); break;
+                case "TOD": ExecuteTod(instr); break;
 
                 case "MCR":
                     {
@@ -375,6 +381,41 @@ namespace LadderSim.Engine
             int high = ResolveOperand(instr.OpB, out ih);
             bool result = (val >= low && val <= high);
             rlo = rlo && result;
+        }
+
+        // TOD: binary source word/counter-acc -> 4-digit BCD destination word.
+        private void ExecuteTod(LadderInstruction instr)
+        {
+            if (instr.OpA.Length == 0 || instr.OpB.Length == 0) return;
+            int value = ResolveAccOrWord(instr.OpA);
+            SlcAddress dst;
+            if (!SlcAddress.TryParse(instr.OpB, out dst)) return;
+            if (value < 0) value = 0;
+            if (value > 9999) value = 9999;
+            int d0 = value / 1000;
+            int d1 = (value / 100) % 10;
+            int d2 = (value / 10) % 10;
+            int d3 = value % 10;
+            ushort bcd = (ushort)((d0 << 12) | (d1 << 8) | (d2 << 4) | d3);
+            Memory.SetWord(dst, bcd);
+        }
+
+        private int ResolveAccOrWord(string op)
+        {
+            string s = op.Trim();
+            int acc = s.IndexOf(".ACC", StringComparison.OrdinalIgnoreCase);
+            if (acc > 0)
+            {
+                string head = s.Substring(0, acc);
+                SlcAddress a;
+                if (SlcAddress.TryParse(head, out a) && (a.FileType == 'C' || a.FileType == 'T'))
+                {
+                    if (a.FileType == 'C') return Memory.GetCounter(a.FileNumber, a.Element).Accumulated;
+                    return Memory.GetTimer(a.FileNumber, a.Element).Accumulated;
+                }
+            }
+            bool ign;
+            return ResolveOperand(s, out ign);
         }
 
         private int FindLabel(LadderFile file, int target)

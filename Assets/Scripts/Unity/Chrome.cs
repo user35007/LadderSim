@@ -32,6 +32,7 @@ namespace LadderSim.Unity
 
         public int OpenMenu = -1;          // index into MenuTitles, -1 = closed
         public int OpenSimLab = -1;       // callback index for Simulations menu
+        public int FileAction = -1;       // callback index for File menu (0 new,1 open,2 save,3 save as)
         public string[] SimLabNames = SimItems;
 
         // ---- menu bar ----
@@ -111,7 +112,11 @@ namespace LadderSim.Unity
                 if (items[i].Length > 0 && Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
                 {
                     if (OpenMenu == 2) OpenSimLab = i;
-                    else if (OpenMenu == 0 && i == 5) Application.Quit();
+                    else if (OpenMenu == 0)
+                    {
+                        if (i == 0 || i == 1 || i == 2 || i == 3) FileAction = i;
+                        else if (i == 5) Application.Quit();
+                    }
                     OpenMenu = -1;
                     Event.current.Use();
                 }

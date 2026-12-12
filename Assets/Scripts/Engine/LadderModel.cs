@@ -100,6 +100,13 @@ namespace LadderSim.Engine
                         if (parts.Length > 2) { int m; if (int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out m)) Mode = m; }
                         break;
                     }
+                case "TOD":
+                    {
+                        string[] parts = operand.Split('/');
+                        if (parts.Length > 0) OpA = parts[0];
+                        if (parts.Length > 1) OpB = parts[1];
+                        break;
+                    }
                 case "LIM":
                     {
                         string[] parts = operand.Split('/');
