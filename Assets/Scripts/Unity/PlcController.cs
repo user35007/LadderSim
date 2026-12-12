@@ -200,6 +200,40 @@ namespace LadderSim.Unity
             ProgramName = displayName;
         }
 
+        // Restore program text while keeping the active lab: Install() drops the
+        // sim objects, so undo / file open / file new rebuild them afterwards.
+        // The sim-construction lines mirror the LoadLab cases above.
+        public void LoadProgramTextKeepLab(string rslText, string displayName)
+        {
+            LoadProgramText(rslText, displayName);
+            switch (Lab)
+            {
+                case 1: break;   // I/O lab: mirror rungs only
+                case 2: Door = new DoorSim(); break;
+                case 3:
+                    Silo = new SiloSim();
+                    Memory.SetBit(_aStop, true);
+                    Memory.SetBit(_aStart, false);
+                    Silo.SyncInputs(Memory);
+                    break;
+                case 4: Traffic = new TrafficSim(); break;
+                case 5:
+                    Batch = new BatchSim();
+                    Memory.SetBit(SlcAddress.Parse("I:1/1"), true);   // NC stop held
+                    break;
+                case 6: break;   // BCD lab: panel only
+                case 7:
+                    Compressor = new CompressorSim();
+                    Memory.SetBit(SlcAddress.Parse("I:1/1"), true);   // NC stop held
+                    break;
+                case 8:
+                    Bottle = new BottleSim();
+                    Memory.SetBit(SlcAddress.Parse("I:1/1"), true);   // NC stop held
+                    break;
+                case 9: Elevator = new ElevatorSim(); break;
+            }
+        }
+
         // ---- Simulations-menu resets ----
 
         public void ResetSimulation()

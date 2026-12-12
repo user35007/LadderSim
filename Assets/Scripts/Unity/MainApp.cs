@@ -24,12 +24,21 @@ namespace LadderSim.Unity
         private BottleCanvas _bottleView = new BottleCanvas();
         private ElevatorCanvas _elevatorView = new ElevatorCanvas();
 
-        // modal dialogs: 0 none, 1 welcome, 2 open, 3 save-as
+        // modal dialogs: 0 none, 1 welcome, 2 open, 3 save-as, 4 edit instruction
         private int _dialogMode;
         private int _dialogSel = -1;
         private string[] _dialogFiles = new string[0];
         private string _dialogText = "";
         private Vector2 _dialogScroll;
+
+        // ---- ladder editor state ----
+        private int _selRung = -1;
+        private int _selInstr = -1;
+        private int _pendingInstr = -1;      // palette pick awaiting placement
+        private string _clip = "";           // rung clipboard (space-joined tokens)
+        private List<string> _undoStack = new List<string>();
+        private int _editRung = -1;          // instruction-edit dialog target
+        private int _editInstr = -1;
 
         // ---- debug telemetry / self-capture ----
         private bool _telemetryEnabled = false;
@@ -204,7 +213,7 @@ namespace LadderSim.Unity
                 else if (lab == 11) _ctrl.ResetSimulation();
                 else if (lab == 12) _ctrl.ResetTimersAndCounters();
                 else if (lab == 13) _ctrl.ClearAllDataFiles();
-                else _ctrl.LoadLab(lab);
+                else { _ctrl.LoadLab(lab); ClearSelection(); }
             }
 
             // File menu actions.
@@ -214,8 +223,40 @@ namespace LadderSim.Unity
                 _chrome.FileAction = -1;
                 if (fa == 1) OpenDialog();
                 else if (fa == 2 || fa == 3) OpenSaveDialog();
-                else if (fa == 0) _ctrl.LoadProgramText(RslCodecWrite(new LadderProgram()), "LAD 2");
+                else if (fa == 0) { _ctrl.LoadProgramTextKeepLab(RslCodecWrite(new LadderProgram()), "LAD 2"); ClearSelection(); }
             }
+
+            // Edit-menu and toolbar clipboard actions (consumed a frame late,
+            // same pattern as the File/Simulations menus above).
+            if (_chrome.EditAction >= 0)
+            {
+                int ea = _chrome.EditAction;
+                _chrome.EditAction = -1;
+                if (ea == 0) UndoEdit();
+                else if (ea == 2) CutSelectedRung();
+                else if (ea == 3) CopySelectedRung();
+                else if (ea == 4) PasteRung();
+            }
+            if (_chrome.ClipAction >= 0)
+            {
+                int ca = _chrome.ClipAction;
+                _chrome.ClipAction = -1;
+                if (ca == 0) CutSelectedRung();
+                else if (ca == 1) CopySelectedRung();
+                else if (ca == 2) PasteRung();
+            }
+            if (_chrome.PalettePick >= 0)
+            {
+                _pendingInstr = _chrome.PalettePick;
+                _chrome.PalettePick = -1;
+            }
+
+            // keep the selection inside the current program
+            LadderFile mf = MainFile();
+            if (mf == null || _selRung >= mf.Rungs.Count) { _selRung = -1; _selInstr = -1; }
+            if (mf != null && _selRung >= 0 && _selInstr >= mf.Rungs[_selRung].Instructions.Count) _selInstr = -1;
+
+            HandleEditKeys();
 
             ChromeStamps.Ensure();
 
@@ -264,6 +305,10 @@ namespace LadderSim.Unity
             DrawLadderChild(rChild);
             DrawLeftFrame(lChild);
             DrawRightFrame(rChild);
+
+            // ladder-canvas mouse: selection / palette placement / edit
+            // (runs after the draw so the hit boxes are from this frame)
+            HandleLadderMouse();
 
             // pixel-exact child title strips (both title bars + gutter), 115..147
             ChromeStamps.DrawTitle(115f);
@@ -339,6 +384,11 @@ namespace LadderSim.Unity
         private void DrawDialogs()
         {
             if (_dialogMode == 0) return;
+            if (_dialogMode == 4)
+            {
+                DrawEditInstructionDialog();
+                return;
+            }
             Rect box;
             string caption;
             if (_dialogMode == 1) { box = new Rect(Screen.width * 0.5f - 180, Screen.height * 0.5f - 100, 360, 200); caption = "Welcome to ProSim II"; }
@@ -352,8 +402,8 @@ namespace LadderSim.Unity
             if (_dialogMode == 1)
             {
                 GUI.Label(new Rect(box.x + 16, box.y + 28, box.width - 32, 16), "LogixPro-500 PLC simulator replica.", LpUi.Black12);
-                GUI.Label(new Rect(box.x + 16, box.y + 48, box.width - 32, 60),
-                    "All process simulations run from the Simulations menu.\nThe ladder editor is on the right child window.\n.rsl files open and save from the File menu.",
+                GUI.Label(new Rect(box.x + 16, box.y + 46, box.width - 32, 80),
+                    "All process simulations run from the Simulations menu.\n.rsl files open and save from the File menu.\nLadder editor: click a rung to select it, double-click\na symbol to edit it, Del removes the rung, Ctrl+Z undoes.",
                     LpUi.Black10);
                 DrawDialogButton(new Rect(box.x + box.width * 0.5f - 40, box.y + box.height - 36, 80, 24), "OK", delegate { _dialogMode = 0; });
                 return;
@@ -398,7 +448,8 @@ namespace LadderSim.Unity
                         try
                         {
                             string text = System.IO.File.ReadAllText(System.IO.Path.Combine(WorkDir(), _dialogFiles[_dialogSel]));
-                            _ctrl.LoadProgramText(text, _dialogFiles[_dialogSel]);
+                            _ctrl.LoadProgramTextKeepLab(text, _dialogFiles[_dialogSel]);
+                            ClearSelection();
                         }
                         catch { }
                     }
@@ -429,6 +480,246 @@ namespace LadderSim.Unity
                 onClick();
                 Event.current.Use();
             }
+        }
+
+        // ---- ladder editor ----
+
+        private void DrawEditInstructionDialog()
+        {
+            Rect box = new Rect(Screen.width * 0.5f - 190f, Screen.height * 0.5f - 75f, 380f, 150f);
+            LpSkin.Fill(box, LpSkin.FaceGray);
+            LpSkin.Raised(box);
+            LpSkin.Fill(new Rect(box.x + 2, box.y + 2, box.width - 4, 16), new Color32(0x00, 0x00, 0x7B, 0xFF));
+            GUI.Label(new Rect(box.x + 6, box.y + 3, box.width - 40, 14), "Edit Instruction", LpUi.Art8White);
+
+            GUI.Label(new Rect(box.x + 14, box.y + 24, box.width - 28, 14),
+                "Rung " + (_editRung + 1).ToString() + ", instruction " + (_editInstr + 1).ToString() + "  --  token: MNEMONIC,operand", LpUi.Black10);
+            GUI.Label(new Rect(box.x + 14, box.y + 42, box.width - 28, 14),
+                "e.g. XIC,I:1/0   OTE,O:2/0   TIM,T4:0/100/0.1", LpUi.Black10);
+
+            Rect tr = new Rect(box.x + 14, box.y + 62, box.width - 28, 20);
+            LpSkin.Fill(tr, Color.white);
+            LpSkin.Sunken(tr);
+            _dialogText = GUI.TextField(new Rect(tr.x + 2, tr.y + 2, tr.width - 4, tr.height - 4), _dialogText);
+
+            DrawDialogButton(new Rect(box.x + box.width - 170f, box.y + box.height - 36f, 76f, 24f), "OK",
+                delegate
+                {
+                    LadderFile f = MainFile();
+                    if (f != null && _editRung >= 0 && _editRung < f.Rungs.Count)
+                    {
+                        List<LadderInstruction> il = f.Rungs[_editRung].Instructions;
+                        if (_editInstr >= 0 && _editInstr < il.Count)
+                        {
+                            LadderInstruction parsed = RslCodec.ParseInstructionToken(_dialogText);
+                            if (parsed != null)
+                            {
+                                PushUndo();
+                                il[_editInstr] = parsed;
+                                _selRung = _editRung;
+                                _selInstr = _editInstr;
+                            }
+                        }
+                    }
+                    _dialogMode = 0;
+                });
+            DrawDialogButton(new Rect(box.x + box.width - 90f, box.y + box.height - 36f, 76f, 24f), "Cancel",
+                delegate { _dialogMode = 0; });
+        }
+
+        private LadderFile MainFile()
+        {
+            return _ctrl != null && _ctrl.Program != null ? _ctrl.Program.MainFile : null;
+        }
+
+        private void ClearSelection()
+        {
+            _selRung = -1;
+            _selInstr = -1;
+            _pendingInstr = -1;
+        }
+
+        private static string TokenOf(LadderInstruction ins)
+        {
+            if (ins == null) return "";
+            if (ins.Operand.Length > 0) return ins.Mnemonic + "," + ins.Operand;
+            return ins.Mnemonic;
+        }
+
+        private string RungTokens(LadderRung r)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (LadderInstruction ins in r.Instructions)
+            {
+                if (sb.Length > 0) sb.Append(' ');
+                sb.Append(TokenOf(ins));
+            }
+            return sb.ToString();
+        }
+
+        private void PushUndo()
+        {
+            try
+            {
+                if (_ctrl == null || _ctrl.Program == null) return;
+                _undoStack.Add(RslCodecWrite(_ctrl.Program));
+                if (_undoStack.Count > 32) _undoStack.RemoveAt(0);
+            }
+            catch
+            {
+            }
+        }
+
+        private void UndoEdit()
+        {
+            if (_undoStack.Count == 0) return;
+            string text = _undoStack[_undoStack.Count - 1];
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            try
+            {
+                _ctrl.LoadProgramTextKeepLab(text, _ctrl.ProgramName);
+            }
+            catch
+            {
+            }
+            ClearSelection();
+        }
+
+        private void DeleteSelectedRung()
+        {
+            LadderFile f = MainFile();
+            if (f == null || _selRung < 0 || _selRung >= f.Rungs.Count) return;
+            PushUndo();
+            f.Rungs.RemoveAt(_selRung);
+            _selRung = -1;
+            _selInstr = -1;
+        }
+
+        private void InsertRungBelow()
+        {
+            LadderFile f = MainFile();
+            if (f == null) return;
+            PushUndo();
+            int at = (_selRung >= 0 && _selRung < f.Rungs.Count) ? _selRung + 1 : f.Rungs.Count;
+            f.Rungs.Insert(at, new LadderRung());
+            _selRung = at;
+            _selInstr = -1;
+        }
+
+        private void CopySelectedRung()
+        {
+            LadderFile f = MainFile();
+            if (f == null || _selRung < 0 || _selRung >= f.Rungs.Count) return;
+            _clip = RungTokens(f.Rungs[_selRung]);
+        }
+
+        private void CutSelectedRung()
+        {
+            CopySelectedRung();
+            DeleteSelectedRung();
+        }
+
+        private void PasteRung()
+        {
+            LadderFile f = MainFile();
+            if (f == null || _clip.Length == 0) return;
+            string[] toks = _clip.Split(' ');
+            LadderRung nr = new LadderRung();
+            foreach (string t in toks)
+            {
+                if (t.Length == 0) continue;
+                LadderInstruction p = RslCodec.ParseInstructionToken(t);
+                if (p != null) nr.Add(p);
+            }
+            if (nr.Instructions.Count == 0) return;
+            PushUndo();
+            int at = (_selRung >= 0 && _selRung < f.Rungs.Count) ? _selRung + 1 : f.Rungs.Count;
+            f.Rungs.Insert(at, nr);
+            _selRung = at;
+            _selInstr = -1;
+        }
+
+        private LadderInstruction NewPendingInstruction()
+        {
+            string tok = "XIC,B3:0/0";
+            if (_pendingInstr == Chrome.PickXio) tok = "XIO,B3:0/0";
+            else if (_pendingInstr == Chrome.PickCoil) tok = "OTE,B3:0/1";
+            else if (_pendingInstr == Chrome.PickOsr) tok = "OSR";
+            LadderInstruction p = RslCodec.ParseInstructionToken(tok);
+            if (p == null) p = new LadderInstruction();
+            return p;
+        }
+
+        private void HandleEditKeys()
+        {
+            if (_dialogMode != 0) return;
+            if (_chrome.OpenMenu >= 0) return;
+            Event e = Event.current;
+            if (e.type != EventType.KeyDown) return;
+            bool ctrl = e.control || e.command;
+            if (ctrl && e.keyCode == KeyCode.Z) { UndoEdit(); e.Use(); }
+            else if (e.keyCode == KeyCode.Delete) { DeleteSelectedRung(); e.Use(); }
+            else if (ctrl && e.keyCode == KeyCode.C) { CopySelectedRung(); e.Use(); }
+            else if (ctrl && e.keyCode == KeyCode.X) { CutSelectedRung(); e.Use(); }
+            else if ((ctrl && e.keyCode == KeyCode.V) || (e.shift && !ctrl && e.keyCode == KeyCode.Insert)) { PasteRung(); e.Use(); }
+            else if (ctrl && e.keyCode == KeyCode.Insert) { InsertRungBelow(); e.Use(); }
+        }
+
+        private void HandleLadderMouse()
+        {
+            if (_dialogMode != 0) return;
+            if (Event.current.type != EventType.MouseDown) return;
+            LadderFile f = MainFile();
+            if (f == null) return;
+            Rect view = LadderView();
+            Vector3 mp = Event.current.mousePosition;
+            if (!view.Contains(mp)) return;
+            Vector2 local = new Vector2(mp.x - view.x, mp.y - view.y);
+
+            int rung = Mathf.FloorToInt((local.y + _ladder.ScrollY) / LadderCanvas.RungH);
+            if (rung < 0 || rung >= f.Rungs.Count) return;
+
+            // instruction under the cursor (hit boxes from this frame's draw)
+            int instr = -1;
+            List<LadderCanvas.HitRect> hits = _ladder.Hits;
+            for (int i = 0; i < hits.Count; i++)
+            {
+                if (hits[i].Rung == rung && hits[i].R.Contains(local))
+                {
+                    instr = hits[i].Instr;
+                    break;
+                }
+            }
+
+            if (Event.current.clickCount == 2 && instr >= 0)
+            {
+                LadderInstruction ins = f.Rungs[rung].Instructions[instr];
+                _editRung = rung;
+                _editInstr = instr;
+                _dialogText = TokenOf(ins);
+                _dialogMode = 4;
+                Event.current.Use();
+                return;
+            }
+
+            if (_pendingInstr >= 0)
+            {
+                // palette placement: after the clicked element, or at the end
+                PushUndo();
+                List<LadderInstruction> il = f.Rungs[rung].Instructions;
+                int at = (instr >= 0) ? instr + 1 : il.Count;
+                if (at > il.Count) at = il.Count;
+                il.Insert(at, NewPendingInstruction());
+                _selRung = rung;
+                _selInstr = at;
+                _pendingInstr = -1;
+                Event.current.Use();
+                return;
+            }
+
+            _selRung = rung;
+            _selInstr = instr;
+            Event.current.Use();
         }
 
         // The original always shows the main file tab plus SBR 3..9.
@@ -504,19 +795,25 @@ namespace LadderSim.Unity
             LpSkin.Fill(new Rect(r.x + 3f, r.y + 32f, 6f, 624f), cD7);
         }
 
+        private static Rect LadderView()
+        {
+            // measured: canvas 713..1535 x 148..749, vscroll column 1536..1543,
+            // hscroll band 750..765, D7 strip 766..771, edge rows 772..773.
+            return new Rect(713f, 148f, 823f, 602f);
+        }
+
         private void DrawLadderChild(Rect rect)
         {
             // title bar comes from the pixel-exact title strip stamp; only the
             // canvas body is drawn here.
-
-            // measured: canvas 713..1535 x 148..749, vscroll column 1536..1543,
-            // hscroll band 750..765, D7 strip 766..771, edge rows 772..773.
-            Rect view = new Rect(713f, 148f, 823f, 602f);
+            Rect view = LadderView();
 
             LadderFile main = _ctrl.Program != null ? _ctrl.Program.MainFile : null;
 
             // ladder canvas, clipped to the view
             LpSkin.Fill(view, LpSkin.LadderWhite);
+            _ladder.SelRung = _selRung;
+            _ladder.SelInstr = _selInstr;
             GUI.BeginGroup(view);
             _ladder.Draw(new Rect(0, 0, view.width, view.height), main, _ctrl.Memory, _ctrl.Program != null ? _ctrl.Program.Symbols : null);
             GUI.EndGroup();

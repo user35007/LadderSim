@@ -44,6 +44,20 @@ namespace LadderSim.Unity
 
         public float ScrollY;
 
+        // ---- editor support ----
+        // element hit boxes recorded during each draw pass (canvas-space);
+        // MainApp hit-tests clicks against them the same/next frame.
+        public class HitRect
+        {
+            public Rect R;
+            public int Rung;
+            public int Instr;
+        }
+
+        public List<HitRect> Hits = new List<HitRect>();
+        public int SelRung = -1;
+        public int SelInstr = -1;
+
         public float ContentHeight(LadderFile f)
         {
             if (f == null) return RungH;
@@ -53,6 +67,7 @@ namespace LadderSim.Unity
         public void Draw(Rect content, LadderFile file, PlcMemory mem, SymbolTable sym)
         {
             LpSkin.Fill(content, LpSkin.LadderWhite);
+            Hits.Clear();
             if (file == null) return;
             EnsureStamps();
 
@@ -66,12 +81,16 @@ namespace LadderSim.Unity
                 LadderRung rung = file.Rungs[i];
                 float wireY = slotTop + WireOff;
 
+                // selected-rung highlight: pale band across the slot
+                if (i == SelRung)
+                    LpSkin.Fill(new Rect(RailX - 8f, slotTop + 1f, rightRail - RailX + 16f, RungH - 2f), new Color32(0xDC, 0xEA, 0xF8, 0xFF));
+
                 // rails exist only around rungs that exist
                 LpSkin.VLine(RailX, slotTop, RungH, LpSkin.LogicBlue);
                 LpSkin.VLine(rightRail, slotTop, RungH, LpSkin.LogicBlue);
                 LpSkin.HLine(RailX, wireY, rightRail - RailX, LpSkin.LogicBlue);
 
-                DrawRung(file, rung, mem, sym, wireY, rightRail);
+                DrawRung(file, rung, mem, sym, wireY, rightRail, i);
 
                 // stamps last: rung address at left, (END) block at right rail
                 GUI.DrawTexture(new Rect(13f, wireY - 5f, _s000.width, _s000.height), _s000, ScaleMode.StretchToFill);
@@ -79,14 +98,15 @@ namespace LadderSim.Unity
             }
         }
 
-        private void DrawRung(LadderFile file, LadderRung rung, PlcMemory mem, SymbolTable sym, float mainY, float rightRail)
+        private void DrawRung(LadderFile file, LadderRung rung, PlcMemory mem, SymbolTable sym, float mainY, float rightRail, int rungIndex)
         {
             List<BranchFrame> stack = new List<BranchFrame>();
             float mainCursor = RailX + 14;
             _inBranch = false;
 
-            foreach (LadderInstruction instr in rung.Instructions)
+            for (int ii = 0; ii < rung.Instructions.Count; ii++)
             {
+                LadderInstruction instr = rung.Instructions[ii];
                 string m = instr.Mnemonic;
                 if (m == "BST")
                 {
@@ -141,7 +161,7 @@ namespace LadderSim.Unity
                     {
                         cursor = mainCursor;
                     }
-                    cursor = DrawElement(instr, mem, sym, cursor, row);
+                    cursor = DrawElement(instr, mem, sym, cursor, row, rungIndex, ii);
                     if (stack.Count > 0) stack[stack.Count - 1].Cursor = cursor;
                     else mainCursor = cursor;
                 }
@@ -150,7 +170,7 @@ namespace LadderSim.Unity
 
         private bool _inBranch;
 
-        private float DrawElement(LadderInstruction instr, PlcMemory mem, SymbolTable sym, float x, float row)
+        private float DrawElement(LadderInstruction instr, PlcMemory mem, SymbolTable sym, float x, float row, int rungIndex, int instrIndex)
         {
             string m = instr.Mnemonic;
             string addrText = instr.HasAddress ? instr.Address.ToText() : "";
@@ -161,26 +181,28 @@ namespace LadderSim.Unity
                 if (n != null) tag = n;
             }
 
+            bool isContact = m == "XIC" || m == "XIO";
+            bool isCoil = m == "OTE" || m == "OTL" || m == "OTU";
+            bool isBlock = m == "TIM" || m == "RTO" || m == "TOF" || m == "CTU" || m == "CTD" || m == "CMP" || m == "LIM";
             float symW;
-            if (m == "XIC" || m == "XIO")
-            {
-                DrawContact(x, row, m == "XIO");
-                symW = 22;
-            }
-            else if (m == "OTE" || m == "OTL" || m == "OTU")
-            {
-                DrawCoil(x, row, mem, instr);
-                symW = 19;
-            }
-            else if (m == "TIM" || m == "RTO" || m == "TOF" || m == "CTU" || m == "CTD" || m == "CMP" || m == "LIM")
-            {
-                DrawBlock(x, row, m, instr);
-                symW = 42;
-            }
-            else
-            {
-                symW = 19;
-            }
+            if (isContact) symW = 22;
+            else if (isCoil) symW = 19;
+            else if (isBlock) symW = 42;
+            else symW = 19;
+
+            // editor support: selection backdrop first (under the symbol),
+            // then the hit box for click testing
+            if (rungIndex == SelRung && instrIndex == SelInstr)
+                LpSkin.Fill(new Rect(x - 3f, row - 14f, symW + 8f, 32f), new Color32(0xFF, 0xF4, 0xD4, 0xFF));
+            HitRect h = new HitRect();
+            h.R = new Rect(x - 2f, row - 13f, symW + 6f, 30f);
+            h.Rung = rungIndex;
+            h.Instr = instrIndex;
+            Hits.Add(h);
+
+            if (isContact) DrawContact(x, row, m == "XIO");
+            else if (isCoil) DrawCoil(x, row, mem, instr);
+            else if (isBlock) DrawBlock(x, row, m, instr);
 
             float tagW = tag.Length * 6 + 8;
             float advance = Mathf.Max(symW, tagW) + 12;

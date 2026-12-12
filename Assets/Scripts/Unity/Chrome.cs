@@ -33,7 +33,16 @@ namespace LadderSim.Unity
         public int OpenMenu = -1;          // index into MenuTitles, -1 = closed
         public int OpenSimLab = -1;       // callback index for Simulations menu
         public int FileAction = -1;       // callback index for File menu (0 new,1 open,2 save,3 save as)
+        public int EditAction = -1;       // callback index for Edit menu (0 undo,2 cut,3 copy,4 paste)
+        public int ClipAction = -1;       // toolbar clipboard buttons (0 cut,1 copy,2 paste)
+        public int PalettePick = -1;      // instruction picked from the palette (Pick* codes)
         public string[] SimLabNames = SimItems;
+
+        // palette pick codes (the unambiguous glyphs)
+        public const int PickXic = 1;
+        public const int PickXio = 2;
+        public const int PickCoil = 3;
+        public const int PickOsr = 4;
 
         // ---- menu bar ----
         private static readonly int[] MenuX = new int[] { 14, 44, 80, 163, 215, 268 };
@@ -117,6 +126,7 @@ namespace LadderSim.Unity
                         if (i == 0 || i == 1 || i == 2 || i == 3) FileAction = i;
                         else if (i == 5) Application.Quit();
                     }
+                    else if (OpenMenu == 1 && i != 1) EditAction = i;   // item 1 is the separator
                     OpenMenu = -1;
                     Event.current.Use();
                 }
@@ -137,6 +147,15 @@ namespace LadderSim.Unity
                 // clipboard icons are disabled (gray) in the original's startup state
                 Color tint = (k == "cut" || k == "copy" || k == "paste") ? LpSkin.DarkGray : LpSkin.Black;
                 DrawIcon(k, r, tint);
+                // ...but they are live: they act on the selected ladder rung
+                if (k == "cut" || k == "copy" || k == "paste")
+                {
+                    if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                    {
+                        ClipAction = k == "cut" ? 0 : (k == "copy" ? 1 : 2);
+                        Event.current.Use();
+                    }
+                }
                 x += 24;
             }
             // text combo field (original metrics: 208..425)
@@ -199,6 +218,16 @@ namespace LadderSim.Unity
                 Rect r = new Rect(bx, area.y + 6, w, 22);
                 if (r.Contains(Event.current.mousePosition)) LpSkin.Raised(r); else LpSkin.Raised(r);
                 DrawInstrGlyph(g, r);
+                // the four unambiguous glyphs are live: clicking picks the
+                // instruction, the next ladder-canvas click places it
+                if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                {
+                    if (g == "xic") PalettePick = PickXic;
+                    else if (g == "xio") PalettePick = PickXio;
+                    else if (g == "coil") PalettePick = PickCoil;
+                    else if (g == "osr") PalettePick = PickOsr;
+                    Event.current.Use();
+                }
                 bx += w + 2;
             }
 
