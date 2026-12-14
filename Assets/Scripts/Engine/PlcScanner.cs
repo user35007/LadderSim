@@ -144,6 +144,17 @@ namespace LadderSim.Engine
                 case "RES": ExecuteReset(instr); break;
 
                 case "CMP": ExecuteCompare(instr, ref rlo); break;
+                case "EQU": case "NEQ": case "LES": case "LEQ": case "GRT": case "GEQ":
+                    {
+                        int fixedMode = instr.Mnemonic == "LES" ? 0 : instr.Mnemonic == "LEQ" ? 1 :
+                                        instr.Mnemonic == "EQU" ? 2 : instr.Mnemonic == "GEQ" ? 3 :
+                                        instr.Mnemonic == "GRT" ? 4 : 5;
+                        int saved = instr.Mode;
+                        instr.Mode = fixedMode;
+                        ExecuteCompare(instr, ref rlo);
+                        instr.Mode = saved;
+                        break;
+                    }
                 case "LIM": ExecuteLimit(instr, ref rlo); break;
                 case "TOD": ExecuteTod(instr); break;
 

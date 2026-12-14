@@ -228,6 +228,16 @@ namespace LadderSim.Engine
                         if (parts.Length > 2) { int m; if (int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out m)) instr.Mode = m; }
                         break;
                     }
+                case "EQU": case "NEQ": case "LES": case "LEQ": case "GRT": case "GEQ":
+                    {
+                        instr.Mode = mnemonic == "LES" ? 0 : mnemonic == "LEQ" ? 1 :
+                                     mnemonic == "EQU" ? 2 : mnemonic == "GEQ" ? 3 :
+                                     mnemonic == "GRT" ? 4 : 5;
+                        string[] parts = operand.Split('/');
+                        if (parts.Length > 0) instr.OpA = parts[0];
+                        if (parts.Length > 1) instr.OpB = parts[1];
+                        break;
+                    }
                 case "LIM":
                     {
                         string[] parts = operand.Split('/');

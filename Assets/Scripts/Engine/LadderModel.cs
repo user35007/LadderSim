@@ -100,6 +100,18 @@ namespace LadderSim.Engine
                         if (parts.Length > 2) { int m; if (int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out m)) Mode = m; }
                         break;
                     }
+                case "EQU": case "NEQ": case "LES": case "LEQ": case "GRT": case "GEQ":
+                    {
+                        // the six named compare instructions the 1.87 editor
+                        // offers; same operand form as CMP (A/B), fixed mode
+                        Mode = Mnemonic == "LES" ? 0 : Mnemonic == "LEQ" ? 1 :
+                               Mnemonic == "EQU" ? 2 : Mnemonic == "GEQ" ? 3 :
+                               Mnemonic == "GRT" ? 4 : 5;
+                        string[] parts = operand.Split('/');
+                        if (parts.Length > 0) OpA = parts[0];
+                        if (parts.Length > 1) OpB = parts[1];
+                        break;
+                    }
                 case "TOD":
                     {
                         string[] parts = operand.Split('/');

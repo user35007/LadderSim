@@ -131,6 +131,20 @@ namespace LadderSim.Unity
         public const int PickCoil = 3;
         public const int PickOsr = 4;
 
+        // debug trace of menu/toolbar clicks (written next to the exe)
+        private static void Mark(string s)
+        {
+            try
+            {
+                System.IO.File.AppendAllText(
+                    System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.Combine(UnityEngine.Application.dataPath, ".."), "debug_markers.txt")),
+                    s + "\n");
+            }
+            catch
+            {
+            }
+        }
+
         // ---- menu bar ----
         private static readonly int[] MenuX = new int[] { 14, 44, 80, 163, 215, 268 };
 
@@ -146,6 +160,7 @@ namespace LadderSim.Unity
                 if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
                 {
                     OpenMenu = (OpenMenu == i) ? -1 : i;
+                    Mark("menu-toggle " + OpenMenu);
                     Event.current.Use();
                 }
             }
@@ -265,15 +280,124 @@ namespace LadderSim.Unity
             }
         }
 
+        // ---- right-click canvas popups (rung / instruction / force) ----
+        // The original shows these on a right click in the ladder view; the
+        // item lists below are verbatim from the 1.87 string table.
+        public int CanvasPopup = -1;          // 0 rung, 1 instruction, 2 force
+        public Vector2 CanvasPopupPos;
+        public int CanvasPopupPick = -1;      // last item picked (consumed by MainApp)
+
+        private static readonly string[] RungPopupItems = new string[]
+        {
+            "Cut Rung", "Copy Rung", "Paste Rung Above", "Paste Rung Below",
+            "Paste Instruction", "Edit Rung Comment",
+        };
+        private static readonly string[] InstrPopupItems = new string[]
+        {
+            "Copy", "Paste Left", "Paste Right", "Edit Symbol",
+            "Change to XIC --] [--", "Change to XIO --]/[--", "Change to OTE --( )--",
+            "Change to OTL --(L)--", "Change to OTU --(U)--",
+            "Change to EQU (=)", "Change to NEQ (<>)", "Change to LES (<)",
+            "Change to LEQ (<=)", "Change to GRT (>)", "Change to GEQ (=>)",
+            "Goto DataTable",
+        };
+        private static readonly string[] ForcePopupItems = new string[]
+        {
+            "Force Bit On", "Force Bit Off", "Goto DataTable", "Goto Force Table",
+        };
+
+        public void OpenCanvasPopup(int kind, Vector2 screenPos)
+        {
+            CanvasPopup = kind;
+            CanvasPopupPos = screenPos;
+            CanvasPopupPick = -1;
+        }
+
+        private string[] CanvasPopupItems(int kind)
+        {
+            return kind == 0 ? RungPopupItems : (kind == 1 ? InstrPopupItems : ForcePopupItems);
+        }
+
+        public Rect CanvasPopupBox()
+        {
+            string[] items = CanvasPopupItems(CanvasPopup);
+            float w = 150f;
+            for (int i = 0; i < items.Length; i++) w = Mathf.Max(w, 22 + items[i].Length * 7);
+            float h = items.Length * 18 + 2;
+            float x = Mathf.Min(CanvasPopupPos.x, Screen.width - w - 2f);
+            float y = Mathf.Min(CanvasPopupPos.y, Screen.height - h - 2f);
+            if (x < 0f) x = 0f;
+            if (y < 0f) y = 0f;
+            return new Rect(x, y, w, h);
+        }
+
+        // -1 = outside the popup, >= 0 = item row under the point
+        public int CanvasPopupItemAt(Vector2 p)
+        {
+            if (CanvasPopup < 0) return -1;
+            Rect box = CanvasPopupBox();
+            if (!box.Contains(p)) return -1;
+            int row = Mathf.FloorToInt((p.y - box.y - 1f) / 18f);
+            int n = CanvasPopupItems(CanvasPopup).Length;
+            if (row < 0 || row >= n) return -1;
+            return row;
+        }
+
+        // Painted last, above the rest of the chrome.
+        public void DrawCanvasPopup()
+        {
+            if (CanvasPopup < 0) return;
+            string[] items = CanvasPopupItems(CanvasPopup);
+            Rect box = CanvasPopupBox();
+            LpSkin.Fill(box, Color.white);
+            LpSkin.Sunken(box);
+            Vector3 mp = Event.current.mousePosition;
+            for (int i = 0; i < items.Length; i++)
+            {
+                Rect r = new Rect(box.x + 1, box.y + 1 + i * 18, box.width - 2, 18);
+                bool hover = r.Contains(mp);
+                if (hover) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
+                GUI.Label(new Rect(r.x + 18, r.y + 2, r.width - 20, 16), items[i], LpUi.Black12);
+            }
+        }
+
         // leaf click routing: per-menu action channels (consumed by MainApp)
         private void DispatchItem(int menu, int i)
         {
+            Mark("menu-item " + menu + "/" + i);
             if (menu == 2) OpenSimLab = i;
             else if (menu == 0) FileAction = i;
             else if (menu == 1) EditAction = i;
             else if (menu == 3) SettingsAction = i;
             else if (menu == 4) CommsAction = i;
             else if (menu == 5) HelpAction = i;
+        }
+
+        // toolbar file icons: 0 new, 1 open, 2 save, 3 print, 4 wrench (stub)
+        public int Tb1Action = -1;
+        // zoom buttons: 1 = in, -1 = out (consumed, reset to 0)
+        public int Tb1Zoom = 0;
+        // combo popups drawn over the chrome stamp
+        public int ComboOpen = -1;
+        public string[] ComboValues = new string[] { "OFFLINE", "No Forces", "No Edits", "Forces Disabled" };
+        // resting values baked into the pixel-exact chrome stamp; only a
+        // changed value is painted again above it (startup frame unchanged)
+        private static readonly string[] ComboDefaults = new string[] { "OFFLINE", "No Forces", "No Edits", "Forces Disabled" };
+        private static readonly string[][] ComboOptions = new string[][]
+        {
+            new string[] { "Offline", "DDE Link", "DF1" },
+            new string[] { "No Forces", "Forces Exist" },
+            new string[] { "No Edits", "Live Edits" },
+            new string[] { "Forces Disabled", "Forces Enabled" },
+        };
+        private Rect[] _comboRects = new Rect[4];
+        private string _chipText = "";
+        private float _chipUntil;
+
+        public void SetChip(string text, float seconds)
+        {
+            _chipText = text;
+            _chipUntil = Time.unscaledTime + seconds;
         }
 
         // ---- toolbar row 1 ----
@@ -290,12 +414,21 @@ namespace LadderSim.Unity
                 // clipboard icons are disabled (gray) in the original's startup state
                 Color tint = (k == "cut" || k == "copy" || k == "paste") ? LpSkin.DarkGray : LpSkin.Black;
                 DrawIcon(k, r, tint);
+                if (k == "new" || k == "open" || k == "save" || k == "print")
+                {
+                    if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+                    {
+                        Tb1Action = k == "new" ? 0 : (k == "open" ? 1 : (k == "save" ? 2 : 3));
+                        Event.current.Use();
+                    }
+                }
                 // ...but they are live: they act on the selected ladder rung
                 if (k == "cut" || k == "copy" || k == "paste")
                 {
                     if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
                     {
                         ClipAction = k == "cut" ? 0 : (k == "copy" ? 1 : 2);
+                        Mark("toolbar-clip " + ClipAction);
                         Event.current.Use();
                     }
                 }
@@ -309,6 +442,13 @@ namespace LadderSim.Unity
             Rect wr = new Rect(427, area.y + 4, 22, 20); DrawIcon("wrench", wr, LpSkin.Black);
             Rect zi = new Rect(457, area.y + 4, 22, 20); DrawIcon("zoomin", zi, LpSkin.Black);
             Rect zo = new Rect(485, area.y + 4, 22, 20); DrawIcon("zoomout", zo, LpSkin.Black);
+            if (Event.current.type == EventType.MouseDown)
+            {
+                Vector3 mp = Event.current.mousePosition;
+                if (wr.Contains(mp)) { Tb1Action = 4; Event.current.Use(); }
+                else if (zi.Contains(mp)) { Tb1Zoom = 1; Event.current.Use(); }
+                else if (zo.Contains(mp)) { Tb1Zoom = -1; Event.current.Use(); }
+            }
         }
 
         // ---- toolbar row 2 ----
@@ -319,10 +459,10 @@ namespace LadderSim.Unity
             // etched group frame around the comm/force block
             Etch(new Rect(4, area.y + 1, 220, 44));
 
-            DrawCombo(new Rect(10, area.y + 9, 104, 18), "OFFLINE");
-            DrawCombo(new Rect(118, area.y + 9, 96, 18), "No Forces");
-            DrawCombo(new Rect(10, area.y + 34, 104, 18), "No Edits");
-            DrawCombo(new Rect(118, area.y + 34, 96, 18), "Forces Disabled");
+            DrawCombo(0, new Rect(10, area.y + 9, 104, 18));
+            DrawCombo(1, new Rect(118, area.y + 9, 96, 18));
+            DrawCombo(2, new Rect(10, area.y + 34, 104, 18));
+            DrawCombo(3, new Rect(118, area.y + 34, 96, 18));
 
             // color grid widget: black panel with swatches and yellow ladder rails
             Rect grid = new Rect(228, area.y + 2, 54, 44);
@@ -369,6 +509,7 @@ namespace LadderSim.Unity
                     else if (g == "xio") PalettePick = PickXio;
                     else if (g == "coil") PalettePick = PickCoil;
                     else if (g == "osr") PalettePick = PickOsr;
+                    if (PalettePick >= 0) Mark("toolbar-palette " + PalettePick);
                     Event.current.Use();
                 }
                 bx += w + 2;
@@ -418,14 +559,85 @@ namespace LadderSim.Unity
             }
         }
 
-        private void DrawCombo(Rect r, string text)
+        private void DrawCombo(int idx, Rect r)
         {
+            _comboRects[idx] = r;
             LpSkin.Fill(r, Color.white);
             LpSkin.Sunken(r);
-            GUI.Label(new Rect(r.x + 3, r.y + 2, r.width - 20, 14), text, LpUi.Black10);
+            GUI.Label(new Rect(r.x + 3, r.y + 2, r.width - 20, 14), ComboValues[idx], LpUi.Black10);
             Rect arrow = new Rect(r.xMax - 16, r.y, 16, r.height);
             LpSkin.Raised(arrow);
             GUI.Label(new Rect(arrow.x + 4, arrow.y + 1, arrow.width - 4, 14), "v", LpUi.Black10);
+            // While a combo popup is open it covers the other combos: only the
+            // open one's header may react (it toggles the list closed).
+            if (ComboOpen >= 0 && ComboOpen != idx) return;
+            if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition))
+            {
+                ComboOpen = (ComboOpen == idx) ? -1 : idx;
+                Mark("combo-toggle " + idx + " -> " + ComboOpen + " rect " + r.x + "," + r.y);
+                Event.current.Use();
+            }
+        }
+
+        // Overlays painted above the chrome stamp: combo popups and the
+        // transient status chip (startup frame unaffected: nothing open).
+        public void DrawOverlays(Rect tb2)
+        {
+            // repaint combo text that differs from the stamped resting state
+            for (int i = 0; i < 4; i++)
+            {
+                if (ComboValues[i] == ComboDefaults[i]) continue;
+                Rect r = _comboRects[i];
+                Rect inner = new Rect(r.x + 2, r.y + 2, r.width - 19, r.height - 4);
+                LpSkin.Fill(inner, Color.white);
+                GUI.Label(new Rect(r.x + 3, r.y + 2, r.width - 20, 14), ComboValues[i], LpUi.Black10);
+            }
+            if (ComboOpen >= 0 && ComboOpen < 4)
+            {
+                Rect cr = _comboRects[ComboOpen];
+                string[] opts = ComboOptions[ComboOpen];
+                float w = 110;
+                for (int i = 0; i < opts.Length; i++) w = Mathf.Max(w, 24 + opts[i].Length * 7);
+                Rect box = new Rect(cr.x, cr.yMax, w, opts.Length * 18 + 2);
+                LpSkin.Fill(box, Color.white);
+                LpSkin.Sunken(box);
+                for (int i = 0; i < opts.Length; i++)
+                {
+                    Rect r = new Rect(box.x + 1, box.y + 1 + i * 18, box.width - 2, 18);
+                    bool hover = r.Contains(Event.current.mousePosition);
+                    if (hover) LpSkin.Fill(r, new Color(0.2f, 0.35f, 0.7f));
+                    GUI.Label(new Rect(r.x + 20, r.y + 2, r.width - 22, 16), opts[i], LpUi.Black12);
+                    if (opts[i] == ComboValues[ComboOpen])
+                    {
+                        LpSkin.Fill(new Rect(r.x + 8, r.y + 9, 2, 2), LpSkin.Black);
+                        LpSkin.Fill(new Rect(r.x + 10, r.y + 11, 2, 2), LpSkin.Black);
+                        LpSkin.Fill(new Rect(r.x + 12, r.y + 7, 2, 2), LpSkin.Black);
+                    }
+                    if (hover && Event.current.type == EventType.MouseDown)
+                    {
+                        string picked = opts[i];
+                        Mark("combo-pick " + ComboOpen + "=" + picked);
+                        ComboValues[ComboOpen] = picked;
+                        ComboOpen = -1;
+                        SetChip(picked, 2.5f);
+                        Event.current.Use();
+                        break;
+                    }
+                }
+                if (Event.current.type == EventType.MouseDown && !box.Contains(Event.current.mousePosition))
+                {
+                    Mark("combo-close " + ComboOpen + " at " + Event.current.mousePosition.x + "," + Event.current.mousePosition.y);
+                    ComboOpen = -1;
+                }
+            }
+            if (_chipText.Length > 0 && Time.unscaledTime < _chipUntil)
+            {
+                // status chip sits in the empty right half of toolbar row 2
+                Rect chip = new Rect(tb2.xMax - 320, tb2.y + 30, 300, 16);
+                LpSkin.Fill(chip, Color.white);
+                LpSkin.Sunken(chip);
+                GUI.Label(new Rect(chip.x + 4, chip.y + 1, chip.width - 8, 14), _chipText, LpUi.Black10);
+            }
         }
 
         // The driver label sits at the bottom-left of toolbar row 2, on the tab row.

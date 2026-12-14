@@ -35,6 +35,11 @@ namespace LadderSim.Unity
         private int _selRung = -1;
         private int _selInstr = -1;
         private int _pendingInstr = -1;      // palette pick awaiting placement
+        private int _popupKind = -1;         // right-click popup being shown
+        private int _popupRung = -1;
+        private int _popupInstr = -1;
+        private string _instrClip = "";      // single-instruction clipboard
+        private string _symbolAddr = "";     // address being named in dialog 11
         private string _clip = "";           // rung clipboard (space-joined tokens)
         private List<string> _undoStack = new List<string>();
         private int _editRung = -1;          // instruction-edit dialog target
@@ -46,6 +51,8 @@ namespace LadderSim.Unity
         private int _confirmAction;
         private string _infoTitle = "";
         private string[] _infoLines = new string[0];
+        private float _zoom = 1f;
+        private bool _scrollDrag;
 
         // ---- debug telemetry / self-capture ----
         private bool _telemetryEnabled = false;
@@ -211,6 +218,11 @@ namespace LadderSim.Unity
             if (_ctrl == null || _ctrl.Memory == null) return;
             LpUi.Ensure();
 
+            if (_chrome.OpenSimLab >= 0 || _chrome.FileAction >= 0 || _chrome.EditAction >= 0 ||
+                _chrome.SettingsAction >= 0 || _chrome.CommsAction >= 0 || _chrome.HelpAction >= 0 || _chrome.SubPick >= 0)
+                Mark("consume sim=" + _chrome.OpenSimLab + " file=" + _chrome.FileAction + " edit=" + _chrome.EditAction +
+                     " set=" + _chrome.SettingsAction + " com=" + _chrome.CommsAction + " help=" + _chrome.HelpAction + " sub=" + _chrome.SubPick);
+
             // Simulations menu lab switching / resets (12/13 confirm, as the
             // original does: "Reset All Timers and Counters?",
             // "Clear All Data Table Files?").
@@ -261,6 +273,31 @@ namespace LadderSim.Unity
             {
                 _pendingInstr = _chrome.PalettePick;
                 _chrome.PalettePick = -1;
+                string nm = _pendingInstr == Chrome.PickXic ? "XIC" :
+                    (_pendingInstr == Chrome.PickXio ? "XIO" :
+                    (_pendingInstr == Chrome.PickCoil ? "OTE" : "OSR"));
+                _chrome.SetChip("placing " + nm + ": click the ladder canvas", 6f);
+            }
+            if (_chrome.Tb1Action >= 0)
+            {
+                int ta = _chrome.Tb1Action;
+                _chrome.Tb1Action = -1;
+                if (ta == 0) { _ctrl.LoadProgramTextKeepLab(RslCodecWrite(new LadderProgram()), "LAD 2"); _savedName = ""; ClearSelection(); }
+                else if (ta == 1) OpenDialog();
+                else if (ta == 2) SaveCurrent();
+                else if (ta == 3) Info("Print", new string[] { "Printing is not implemented in the replica." });
+                else if (ta == 4) Info("Setup", new string[] { "The wrench (setup) is not implemented in the replica." });
+            }
+            if (_chrome.Tb1Zoom != 0)
+            {
+                _zoom = Mathf.Clamp(_zoom + (_chrome.Tb1Zoom * 0.25f), 0.5f, 2.0f);
+                _chrome.Tb1Zoom = 0;
+            }
+            if (_chrome.CanvasPopupPick >= 0)
+            {
+                int cp = _chrome.CanvasPopupPick;
+                _chrome.CanvasPopupPick = -1;
+                ApplyCanvasPopup(cp);
             }
             if (_chrome.SettingsAction >= 0)
             {
@@ -377,8 +414,12 @@ namespace LadderSim.Unity
             LpSkin.Fill(new Rect(8f, 773f, 1544f - 8f, 1f), new Color32(0x4C, 0x4C, 0x4C, 0xFF));
             ChromeStamps.DrawStatus(774f);
 
+            // live chrome overlays (combo popups, status chip) above the stamp
+            _chrome.DrawOverlays(tb2);
+
             // dropdowns paint last (topmost)
             _chrome.DrawOpenDropdown(menuRect);
+            _chrome.DrawCanvasPopup();
 
             DrawDialogs();
         }
@@ -447,6 +488,11 @@ namespace LadderSim.Unity
             if (_dialogMode == 4)
             {
                 DrawEditInstructionDialog();
+                return;
+            }
+            if (_dialogMode == 10 || _dialogMode == 11)
+            {
+                DrawTextEntryDialog();
                 return;
             }
             if (_dialogMode == 5)
@@ -620,6 +666,53 @@ namespace LadderSim.Unity
                                 _selRung = _editRung;
                                 _selInstr = _editInstr;
                             }
+                        }
+                    }
+                    _dialogMode = 0;
+                });
+            DrawDialogButton(new Rect(box.x + box.width - 90f, box.y + box.height - 36f, 76f, 24f), "Cancel",
+                delegate { _dialogMode = 0; });
+        }
+
+        private void DrawTextEntryDialog()
+        {
+            bool isSymbol = _dialogMode == 11;
+            Rect box = new Rect(Screen.width * 0.5f - 190f, Screen.height * 0.5f - 75f, 380f, 150f);
+            LpSkin.Fill(box, LpSkin.FaceGray);
+            LpSkin.Raised(box);
+            LpSkin.Fill(new Rect(box.x + 2, box.y + 2, box.width - 4, 16), new Color32(0x00, 0x00, 0x7B, 0xFF));
+            GUI.Label(new Rect(box.x + 6, box.y + 3, box.width - 40, 14), isSymbol ? "Edit Symbol" : "Edit Rung Comment", LpUi.Art8White);
+
+            if (isSymbol)
+            {
+                GUI.Label(new Rect(box.x + 14, box.y + 26, box.width - 28, 14), "Symbol name for " + _symbolAddr + ":", LpUi.Black10);
+            }
+            else
+            {
+                GUI.Label(new Rect(box.x + 14, box.y + 26, box.width - 28, 14),
+                    "Comment for rung " + ((_popupRung + 1)).ToString() + ":", LpUi.Black10);
+            }
+
+            Rect tr = new Rect(box.x + 14, box.y + 52, box.width - 28, 20);
+            LpSkin.Fill(tr, Color.white);
+            LpSkin.Sunken(tr);
+            _dialogText = GUI.TextField(new Rect(tr.x + 2, tr.y + 2, tr.width - 4, tr.height - 4), _dialogText);
+
+            DrawDialogButton(new Rect(box.x + box.width - 170f, box.y + box.height - 36f, 76f, 24f), "OK",
+                delegate
+                {
+                    LadderFile f = MainFile();
+                    if (f != null)
+                    {
+                        if (isSymbol && _ctrl.Program != null)
+                        {
+                            if (_dialogText.Trim().Length > 0) _ctrl.Program.Symbols.Set(_symbolAddr, _dialogText.Trim());
+                            else _ctrl.Program.Symbols.Set(_symbolAddr, "");
+                        }
+                        else if (!isSymbol && _popupRung >= 0 && _popupRung < f.Rungs.Count)
+                        {
+                            PushUndo();
+                            f.Rungs[_popupRung].Comment = _dialogText;
                         }
                     }
                     _dialogMode = 0;
@@ -854,10 +947,159 @@ namespace LadderSim.Unity
             return p;
         }
 
+        // ---- canvas popup actions (right click on the ladder) ----
+
+        private void ApplyCanvasPopup(int pick)
+        {
+            LadderFile f = MainFile();
+            if (f == null) return;
+            if (_popupRung < 0 || _popupRung >= f.Rungs.Count) return;
+            LadderRung rung = f.Rungs[_popupRung];
+
+            if (_popupKind == 0)
+            {
+                _selRung = _popupRung;
+                _selInstr = -1;
+                if (pick == 0) CutSelectedRung();
+                else if (pick == 1) CopySelectedRung();
+                else if (pick == 2) PasteRungAt(_popupRung);
+                else if (pick == 3) PasteRungAt(_popupRung + 1);
+                else if (pick == 4)
+                {
+                    if (_instrClip.Length > 0) InsertInstructionAt(_popupRung, int.MaxValue, _instrClip);
+                }
+                else if (pick == 5)
+                {
+                    _dialogText = rung.Comment ?? "";
+                    _dialogMode = 10;
+                }
+                return;
+            }
+
+            if (_popupInstr < 0 || _popupInstr >= rung.Instructions.Count) return;
+            LadderInstruction ins = rung.Instructions[_popupInstr];
+
+            if (_popupKind == 2)
+            {
+                if (pick == 0 || pick == 1) Info("Forces", new string[] { "The force table is not implemented in the replica.", "Drive inputs from the I/O lab switches instead." });
+                else if (pick == 2) Info("Data Table", new string[] { "The data-table editor is not implemented in the replica." });
+                else if (pick == 3) _dialogMode = 6;
+                return;
+            }
+
+            if (pick == 0)
+            {
+                _instrClip = ins.ToToken();
+                _chrome.SetChip("instruction copied: " + _instrClip, 3f);
+            }
+            else if (pick == 1) { if (_instrClip.Length > 0) InsertInstructionAt(_popupRung, _popupInstr, _instrClip); }
+            else if (pick == 2) { if (_instrClip.Length > 0) InsertInstructionAt(_popupRung, _popupInstr + 1, _instrClip); }
+            else if (pick == 3)
+            {
+                if (ins.HasAddress)
+                {
+                    _symbolAddr = ins.Address.ToText();
+                    string cur = _ctrl.Program != null ? _ctrl.Program.Symbols.GetName(_symbolAddr) : null;
+                    _dialogText = cur != null ? cur : "";
+                    _dialogMode = 11;
+                }
+            }
+            else if (pick == 15)
+            {
+                if (ins.HasAddress && ins.Address.FileType == 'B')
+                    Info("Data Table", new string[] { "Bit " + ins.Address.ToText() + " is a B3 (binary) file word." });
+                else
+                    Info("Data Table", new string[] { "The data-table editor is not implemented in the replica." });
+            }
+            else if (pick >= 4 && pick <= 14) ChangeInstructionTo(pick);
+        }
+
+        private void PasteRungAt(int at)
+        {
+            LadderFile f = MainFile();
+            if (f == null || _clip.Length == 0) return;
+            string[] toks = _clip.Split(' ');
+            LadderRung nr = new LadderRung();
+            foreach (string t in toks)
+            {
+                if (t.Length == 0) continue;
+                LadderInstruction p = RslCodec.ParseInstructionToken(t);
+                if (p != null) nr.Add(p);
+            }
+            if (nr.Instructions.Count == 0) return;
+            if (at < 0) at = 0;
+            if (at > f.Rungs.Count) at = f.Rungs.Count;
+            PushUndo();
+            f.Rungs.Insert(at, nr);
+            _selRung = at;
+            _selInstr = -1;
+        }
+
+        private void InsertInstructionAt(int rungIndex, int at, string token)
+        {
+            LadderFile f = MainFile();
+            if (f == null || rungIndex < 0 || rungIndex >= f.Rungs.Count) return;
+            LadderInstruction p = RslCodec.ParseInstructionToken(token);
+            if (p == null) return;
+            List<LadderInstruction> il = f.Rungs[rungIndex].Instructions;
+            if (at < 0) at = 0;
+            if (at > il.Count) at = il.Count;
+            PushUndo();
+            il.Insert(at, p);
+            _selRung = rungIndex;
+            _selInstr = at;
+        }
+
+        private void ChangeInstructionTo(int pick)
+        {
+            LadderFile f = MainFile();
+            if (f == null) return;
+            if (_popupRung < 0 || _popupRung >= f.Rungs.Count) return;
+            LadderRung rung = f.Rungs[_popupRung];
+            if (_popupInstr < 0 || _popupInstr >= rung.Instructions.Count) return;
+            LadderInstruction old = rung.Instructions[_popupInstr];
+
+            string mn;
+            int mode = -1;
+            switch (pick)
+            {
+                case 4: mn = "XIC"; break;
+                case 5: mn = "XIO"; break;
+                case 6: mn = "OTE"; break;
+                case 7: mn = "OTL"; break;
+                case 8: mn = "OTU"; break;
+                case 9: mn = "EQU"; mode = 2; break;
+                case 10: mn = "NEQ"; mode = 5; break;
+                case 11: mn = "LES"; mode = 0; break;
+                case 12: mn = "LEQ"; mode = 1; break;
+                case 13: mn = "GRT"; mode = 4; break;
+                case 14: mn = "GEQ"; mode = 3; break;
+                default: return;
+            }
+
+            string operand;
+            if (mode < 0)
+            {
+                operand = old.HasAddress ? old.Address.ToText() : old.Operand;
+            }
+            else
+            {
+                string a = old.HasAddress ? old.Address.ToText() : old.OpA;
+                string b = old.OpB.Length > 0 ? old.OpB : "0";
+                operand = a + "/" + b + "/" + mode.ToString();
+            }
+
+            PushUndo();
+            rung.Instructions[_popupInstr] = new LadderInstruction(mn, operand);
+            _selRung = _popupRung;
+            _selInstr = _popupInstr;
+        }
+
         private void HandleEditKeys()
         {
             if (_dialogMode != 0) return;
             if (_chrome.OpenMenu >= 0) return;
+            if (_chrome.CanvasPopup >= 0) return;
             Event e = Event.current;
             if (e.type != EventType.KeyDown) return;
             bool ctrl = e.control || e.command;
@@ -873,12 +1115,50 @@ namespace LadderSim.Unity
         {
             if (_dialogMode != 0) return;
             if (Event.current.type != EventType.MouseDown) return;
+
+            // an open canvas popup owns the next click
+            if (_chrome.CanvasPopup >= 0)
+            {
+                Vector3 pp = Event.current.mousePosition;
+                int hit = _chrome.CanvasPopupItemAt(pp);
+                if (hit >= 0)
+                {
+                    _chrome.CanvasPopupPick = hit;
+                    Mark("canvas-pick " + hit);
+                }
+                _chrome.CanvasPopup = -1;
+                Event.current.Use();
+                return;
+            }
+
             LadderFile f = MainFile();
             if (f == null) return;
             Rect view = LadderView();
             Vector3 mp = Event.current.mousePosition;
+
+            // vscroll column: arrows step, body drags the ladder content
+            Rect vsc = new Rect(1536f, 148f, 8f, 602f);
+            if (vsc.Contains(mp))
+            {
+                LadderFile sf = MainFile();
+                float maxS = sf != null ? Mathf.Max(0f, sf.Rungs.Count * LadderCanvas.RungH - view.height) : 0f;
+                if (Event.current.type == EventType.MouseDown)
+                {
+                    if (mp.y < 164f) _ladder.ScrollY = Mathf.Clamp(_ladder.ScrollY - LadderCanvas.RungH, 0f, maxS);
+                    else if (mp.y > 734f) _ladder.ScrollY = Mathf.Clamp(_ladder.ScrollY + LadderCanvas.RungH, 0f, maxS);
+                    else _scrollDrag = true;
+                    Event.current.Use();
+                }
+                else if (_scrollDrag && Event.current.type == EventType.MouseDrag)
+                {
+                    _ladder.ScrollY = Mathf.Clamp(maxS * (mp.y - 164f) / 570f, 0f, maxS);
+                    Event.current.Use();
+                }
+                else if (Event.current.type == EventType.MouseUp) { _scrollDrag = false; Event.current.Use(); }
+                return;
+            }
             if (!view.Contains(mp)) return;
-            Vector2 local = new Vector2(mp.x - view.x, mp.y - view.y);
+            Vector2 local = new Vector2((mp.x - view.x) / _zoom, (mp.y - view.y) / _zoom);
 
             int rung = Mathf.FloorToInt((local.y + _ladder.ScrollY) / LadderCanvas.RungH);
             if (rung < 0 || rung >= f.Rungs.Count) return;
@@ -893,6 +1173,27 @@ namespace LadderSim.Unity
                     instr = hits[i].Instr;
                     break;
                 }
+            }
+
+            if (Event.current.button == 1)
+            {
+                // right click: the original's canvas edit popups
+                Mark("rclick local " + local.x.ToString("0") + "," + local.y.ToString("0") + " rung " + rung + " instr " + instr + " hits " + _ladder.Hits.Count);
+                _popupRung = rung;
+                _popupInstr = instr;
+                _popupKind = instr >= 0 ? 1 : 0;
+                // an instruction on a forceable bit offers the force cluster
+                if (instr >= 0 && _chrome.ComboValues[1] == "Forces Exist")
+                {
+                    LadderInstruction fi = f.Rungs[rung].Instructions[instr];
+                    if (fi.HasAddress) _popupKind = 2;
+                }
+                _chrome.OpenCanvasPopup(_popupKind, new Vector2(mp.x, mp.y));
+                _chrome.OpenMenu = -1;
+                _selRung = rung;
+                _selInstr = instr;
+                Event.current.Use();
+                return;
             }
 
             if (Event.current.clickCount == 2 && instr >= 0)
@@ -1019,7 +1320,9 @@ namespace LadderSim.Unity
             _ladder.SelRung = _selRung;
             _ladder.SelInstr = _selInstr;
             GUI.BeginGroup(view);
+            if (_zoom != 1f) GUI.matrix = Matrix4x4.Scale(new Vector3(_zoom, _zoom, 1f));
             _ladder.Draw(new Rect(0, 0, view.width, view.height), main, _ctrl.Memory, _ctrl.Program != null ? _ctrl.Program.Symbols : null);
+            GUI.matrix = Matrix4x4.identity;
             GUI.EndGroup();
 
             BandTables.DrawVScroll(148f);

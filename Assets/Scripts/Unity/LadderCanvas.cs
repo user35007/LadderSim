@@ -71,6 +71,11 @@ namespace LadderSim.Unity
             if (file == null) return;
             EnsureStamps();
 
+            // clamp scroll to real content extent
+            float maxScroll = Mathf.Max(0f, file.Rungs.Count * RungH - content.height);
+            if (ScrollY > maxScroll) ScrollY = maxScroll;
+            if (ScrollY < 0f) ScrollY = 0f;
+
             float rightRail = content.width - 10f;
 
             for (int i = 0; i < file.Rungs.Count; i++)
@@ -183,7 +188,8 @@ namespace LadderSim.Unity
 
             bool isContact = m == "XIC" || m == "XIO";
             bool isCoil = m == "OTE" || m == "OTL" || m == "OTU";
-            bool isBlock = m == "TIM" || m == "RTO" || m == "TOF" || m == "CTU" || m == "CTD" || m == "CMP" || m == "LIM";
+            bool isBlock = m == "TIM" || m == "RTO" || m == "TOF" || m == "CTU" || m == "CTD" || m == "CMP" || m == "LIM" ||
+                m == "EQU" || m == "NEQ" || m == "LES" || m == "LEQ" || m == "GRT" || m == "GEQ";
             float symW;
             if (isContact) symW = 22;
             else if (isCoil) symW = 19;
